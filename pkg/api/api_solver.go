@@ -52,6 +52,7 @@ type smtContextState struct {
 	// batch grew, so the next batch of this context reserves them once.
 	proofSizes struct {
 		ground, quantified, instances, guarded, agreement order.ProjectionSizes
+		baseInput, goalInput, booleanInput                proofInputSizes
 	}
 }
 

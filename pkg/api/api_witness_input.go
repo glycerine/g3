@@ -17,11 +17,60 @@ func (s *witnessClauseSet) acceptsInput(parent *ast.ASTManager, assertions []ast
 // part of the key because a shared de Bruijn variable can be free in one root
 // and bound in another.
 func validProofInput(parent *ast.ASTManager, assertions []ast.ASTHandle, limit *control.Reslimit) (bool, error) {
-	type entry struct {
-		term  ast.ASTHandle
-		depth uint32
+	var scratch proofInputScratch
+	return scratch.valid(parent, assertions, limit, nil)
+}
+
+// proofInputSizes remembers how far one kind of validation grew its stack
+// and visited set. The first validation of the next batch reserves both
+// once. Only the two counts outlive a batch.
+type proofInputSizes struct{ stack, seen int }
+
+// reserve adds a quarter of headroom to a remembered count. The walk itself
+// stops at 80,000 entries.
+func (proofInputSizes) reserve(n int) int {
+	if n <= 0 {
+		return 0
 	}
-	var stack []entry
+	return min(n+n/4+4, 80_001)
+}
+
+type proofInputEntry struct {
+	term  ast.ASTHandle
+	depth uint32
+}
+
+// proofInputScratch keeps the traversal stack and visited set of the input
+// validation between the calls of one proof batch. Each call starts with both
+// empty; only their capacity carries over. The owning batch state belongs to
+// one solver and runs on its goroutine.
+type proofInputScratch struct {
+	stack []proofInputEntry
+	seen  map[proofInputEntry]bool
+}
+
+// valid is validProofInput on reused storage. A scratch without storage
+// reserves it from the remembered sizes, and every walk reports its own.
+func (s *proofInputScratch) valid(parent *ast.ASTManager, assertions []ast.ASTHandle, limit *control.Reslimit, sizes *proofInputSizes) (bool, error) {
+	type entry = proofInputEntry
+	var remembered proofInputSizes
+	if sizes != nil {
+		remembered = *sizes
+	}
+	stack := s.stack[:0]
+	if cap(stack) == 0 {
+		if n := remembered.reserve(remembered.stack); n != 0 {
+			stack = make([]entry, 0, n)
+		}
+	}
+	peak := 0
+	// Keep whatever the stack grew to, also when the walk stops early.
+	defer func() {
+		s.stack = stack[:0]
+		if sizes != nil {
+			*sizes = proofInputSizes{stack: peak, seen: len(s.seen)}
+		}
+	}()
 	for _, root := range assertions {
 		depth, err := parent.GetDepth(root)
 		if err != nil || depth > 192 {
@@ -29,8 +78,14 @@ func validProofInput(parent *ast.ASTManager, assertions []ast.ASTHandle, limit *
 		}
 		stack = append(stack, entry{term: root})
 	}
-	seen := make(map[entry]bool)
+	if s.seen == nil {
+		s.seen = make(map[entry]bool, remembered.reserve(remembered.seen))
+	} else {
+		clear(s.seen)
+	}
+	seen := s.seen
 	for len(stack) > 0 {
+		peak = max(peak, len(stack))
 		v := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		if seen[v] {

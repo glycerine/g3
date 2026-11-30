@@ -20,6 +20,7 @@ const (
 )
 
 type orderBooleanSolver struct {
+	inputs  proofInputScratch
 	limit   *control.Reslimit
 	runtime *sat.Runtime
 	solver  *sat.Solver
@@ -154,7 +155,11 @@ func (p *orderProofState) checkBooleanInput(m *ast.ASTManager, k *order.BooleanP
 	}
 	defer func() {
 		if proved && err == nil && len(source) != 0 {
-			proved, err = validProofInput(m, source, limit)
+			var sizes *proofInputSizes
+			if p.source != nil && p.source.owner != nil {
+				sizes = &p.source.owner.proofSizes.booleanInput
+			}
+			proved, err = b.inputs.valid(m, source, limit, sizes)
 		}
 		if !limit.IncOffset(0) || parent.CancelFlag() {
 			proved, err = false, nil

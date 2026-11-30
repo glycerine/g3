@@ -18,6 +18,7 @@ type groundInstanceSolver struct {
 	variableIDs      []uint32 // zero or one plus the private SAT variable
 	installed, units int
 	validated        bool
+	inputs           proofInputScratch
 }
 
 // Release a partial installation while keeping the active resource scope
@@ -111,12 +112,16 @@ func (s *groundInstanceSolver) proveInstances(src *APISimpleSolver, m *ast.ASTMa
 	}
 	defer parent.PopChild()
 	defer func() {
+		var baseSizes, goalSizes *proofInputSizes
+		if src != nil && src.owner != nil {
+			baseSizes, goalSizes = &src.owner.proofSizes.baseInput, &src.owner.proofSizes.goalInput
+		}
 		if proved && err == nil && !s.validated {
-			s.validated, err = validProofInput(m, base, limit)
+			s.validated, err = s.inputs.valid(m, base, limit, baseSizes)
 			proved = s.validated
 		}
 		if proved && err == nil {
-			proved, err = validProofInput(m, assertions[len(base):], limit)
+			proved, err = s.inputs.valid(m, assertions[len(base):], limit, goalSizes)
 		}
 		if parent.CancelFlag() || !limit.IncOffset(0) {
 			proved = false
