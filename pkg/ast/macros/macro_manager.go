@@ -44,6 +44,24 @@ type Manager struct {
 	// reads in expand_macros; nil means the rewriter defaults.
 	paramsContext *uparams.ParamsContext
 	globals       *uparams.GlobalParamsService
+	// rows recycles formula batch storage between this owner's passes.
+	rows FormulaRows
+}
+
+// NewFormulaBatch returns an empty batch with room for capacity rows. Its row
+// storage is recycled through this manager when the batch closes.
+func (m *Manager) NewFormulaBatch(capacity int) (*FormulaBatch, error) {
+	if m == nil || m.self != m || m.closed {
+		return nil, ast.ErrASTHandle
+	}
+	return NewFormulaBatchSized(m.manager, &m.rows, capacity)
+}
+
+// ReleaseFormulaRows drops the row storage retained for later batches.
+func (m *Manager) ReleaseFormulaRows() {
+	if m != nil {
+		m.rows.Release()
+	}
 }
 
 // SetRewriterParams binds the process parameter services, which the
@@ -535,6 +553,7 @@ func (m *Manager) Close() error {
 		m.dependencies = nil
 	}
 	m.scopes = nil
+	m.rows.Release()
 	m.manager.Budget().Release(m.header)
 	m.header = 0
 	m.closed = true

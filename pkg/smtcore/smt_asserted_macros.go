@@ -131,7 +131,7 @@ func (k *SMTKernel) expandPendingMacros() (result error) {
 	if !k.assertedMacros.HasMacros() {
 		return nil
 	}
-	batch, err := macros.NewFormulaBatch(k.manager)
+	batch, err := k.newPendingFormulaBatch()
 	if err != nil {
 		return err
 	}

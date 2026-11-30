@@ -4,7 +4,7 @@ package macros
 
 import (
 	"errors"
-	"reflect"
+	"unsafe"
 
 	"github.com/glycerine/g3/pkg/ast"
 	unumeral "github.com/glycerine/g3/pkg/util/numeral"
@@ -24,18 +24,105 @@ type FormulaBatch struct {
 	rows    []Formula
 	header  uint64
 	closed  bool
+	// A batch created through FormulaRows returns its row storage on Close.
+	recycle *FormulaRows
+}
+
+// formulaBatchHeader is the budget charge for one batch header.
+const formulaBatchHeader = uint64(unsafe.Sizeof(FormulaBatch{}))
+
+// FormulaRows recycles row storage between the batches of one owner. Successive
+// preprocessing passes each fill a batch as wide as the pending assertions,
+// so one owner can serve all of them from a few buffers. Each owner belongs
+// to one solver and is used from that solver's goroutine only.
+type FormulaRows struct {
+	free [formulaRowsRetained][]Formula
+	n    int
+}
+
+// A pass holds its input and output at once, and the macro finder holds one
+// more while the caller's batch is open.
+const formulaRowsRetained = 4
+
+// take returns empty storage for about capacity rows. It prefers the smallest
+// retained buffer that fits, so a wide buffer stays available for a wide batch.
+func (r *FormulaRows) take(capacity int) []Formula {
+	best := -1
+	for i := 0; i < r.n; i++ {
+		c := cap(r.free[i])
+		if c >= capacity && (best < 0 || c < cap(r.free[best])) {
+			best = i
+		}
+	}
+	if best < 0 {
+		if capacity <= 0 {
+			return nil
+		}
+		return make([]Formula, 0, capacity)
+	}
+	rows := r.free[best]
+	r.n--
+	r.free[best] = r.free[r.n]
+	r.free[r.n] = nil
+	return rows
+}
+
+// give retains cleared storage. When full it replaces the narrowest buffer
+// if the new one is wider.
+func (r *FormulaRows) give(rows []Formula) {
+	if cap(rows) == 0 {
+		return
+	}
+	rows = rows[:0]
+	if r.n < len(r.free) {
+		r.free[r.n] = rows
+		r.n++
+		return
+	}
+	narrow := 0
+	for i := 1; i < r.n; i++ {
+		if cap(r.free[i]) < cap(r.free[narrow]) {
+			narrow = i
+		}
+	}
+	if cap(r.free[narrow]) < cap(rows) {
+		r.free[narrow] = rows
+	}
+}
+
+// Release drops the retained storage. A solver calls it when a run of
+// passes ends, so an idle solver keeps none of this scratch memory.
+func (r *FormulaRows) Release() {
+	if r == nil {
+		return
+	}
+	for i := range r.free {
+		r.free[i] = nil
+	}
+	r.n = 0
 }
 
 func NewFormulaBatch(m *ast.ASTManager) (*FormulaBatch, error) {
+	return NewFormulaBatchSized(m, nil, 0)
+}
+
+// NewFormulaBatchSized reserves room for capacity rows. With a non-nil
+// recycler the storage comes from it and returns to it when the batch closes.
+func NewFormulaBatchSized(m *ast.ASTManager, recycle *FormulaRows, capacity int) (*FormulaBatch, error) {
 	if m == nil {
 		return nil, ast.ErrASTHandle
 	}
-	n := uint64(reflect.TypeOf(FormulaBatch{}).Size())
+	n := formulaBatchHeader
 	if err := m.Budget().Reserve(n); err != nil {
 		return nil, err
 	}
-	b := &FormulaBatch{manager: m, header: n}
+	b := &FormulaBatch{manager: m, header: n, recycle: recycle}
 	b.self = b
+	if recycle != nil {
+		b.rows = recycle.take(capacity)
+	} else if capacity > 0 {
+		b.rows = make([]Formula, 0, capacity)
+	}
 	return b, nil
 }
 
@@ -130,6 +217,11 @@ func (b *FormulaBatch) Close() error {
 		return err
 	}
 	b.manager.Budget().Release(b.header)
+	if b.recycle != nil {
+		// Reset cleared every row, so the storage holds no owned reference.
+		b.recycle.give(b.rows)
+		b.recycle = nil
+	}
 	b.header, b.rows, b.closed = 0, nil, true
 	return nil
 }
@@ -449,7 +541,7 @@ func (f *Finder) arithmeticMacro(q, proof ast.ASTHandle, dependency ast.ASTDepen
 }
 
 func (f *Finder) pass(input *FormulaBatch) (output *FormulaBatch, found bool, result error) {
-	output, err := NewFormulaBatch(f.manager)
+	output, err := f.macros.NewFormulaBatch(len(input.rows))
 	if err != nil {
 		return nil, false, err
 	}
@@ -557,7 +649,7 @@ func (f *Finder) Apply(inputs []Formula) (current *FormulaBatch, result error) {
 	if f == nil || f.manager == nil || f.macros == nil {
 		return nil, ast.ErrASTHandle
 	}
-	current, err := NewFormulaBatch(f.manager)
+	current, err := f.macros.NewFormulaBatch(len(inputs))
 	if err != nil {
 		return nil, err
 	}

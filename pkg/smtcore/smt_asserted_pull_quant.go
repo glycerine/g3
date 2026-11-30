@@ -39,7 +39,7 @@ func (k *SMTKernel) pullPendingNestedQuantifiers() (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, k.manager.DelRef(&proof)) }()
-	batch, err := macros.NewFormulaBatch(k.manager)
+	batch, err := k.newPendingFormulaBatch()
 	if err != nil {
 		return err
 	}

@@ -76,7 +76,7 @@ func (k *SMTKernel) reducePendingAssertions() (result error) {
 	if !k.preprocess || k.preprocessor == nil {
 		return nil
 	}
-	batch, err := macros.NewFormulaBatch(k.manager)
+	batch, err := k.newPendingFormulaBatch()
 	if err != nil {
 		return err
 	}
@@ -155,7 +155,7 @@ func (k *SMTKernel) distributePendingUniversals() (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, k.manager.DelRef(&proof)) }()
-	batch, err := macros.NewFormulaBatch(k.manager)
+	batch, err := k.newPendingFormulaBatch()
 	if err != nil {
 		return err
 	}

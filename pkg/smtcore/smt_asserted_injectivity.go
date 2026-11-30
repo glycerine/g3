@@ -17,7 +17,7 @@ func (k *SMTKernel) refinePendingInjectivityAxioms() (result error) {
 	if !k.preprocess || !k.preprocessState.RefineInjectivityAxiom || !k.assertedHasQuantifiers {
 		return nil
 	}
-	batch, err := macros.NewFormulaBatch(k.manager)
+	batch, err := k.newPendingFormulaBatch()
 	if err != nil {
 		return err
 	}

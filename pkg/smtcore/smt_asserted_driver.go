@@ -3,7 +3,11 @@ package smtcore
 // Source: src/smt/asserted_formulas.cpp reduce/invoke and the concrete
 // should_apply methods in src/smt/asserted_formulas.h.
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/glycerine/g3/pkg/ast/macros"
+)
 
 type assertedPass uint8
 
@@ -131,10 +135,23 @@ func (k *SMTKernel) invokeAssertedPass(pass assertedPass) (proceed bool, cancele
 // reduceAssertedPending returns false only when cancellation prevents committing
 // the pending assertions. The source's unwritten, false bb_quantifiers flag has
 // no retained consumers and does not introduce a pass here.
+// newPendingFormulaBatch returns an empty batch with room for one row per
+// pending assertion. Successive passes recycle its storage through the macro
+// manager until reduceAssertedPending releases it.
+func (k *SMTKernel) newPendingFormulaBatch() (*macros.FormulaBatch, error) {
+	pending := len(k.assertions) - k.assertedHead
+	if k.assertedMacros == nil {
+		return macros.NewFormulaBatchSized(k.manager, nil, pending)
+	}
+	return k.assertedMacros.NewFormulaBatch(pending)
+}
+
 func (k *SMTKernel) reduceAssertedPending() (bool, error) {
 	if k.assertedFormulasInconsistent() {
 		return true, nil
 	}
+	// The passes below share recycled row storage. An idle solver keeps none.
+	defer k.assertedMacros.ReleaseFormulaRows()
 	if canceled, err := k.manager.Canceled(); canceled || err != nil {
 		return false, err
 	}

@@ -68,7 +68,7 @@ func (k *SMTKernel) liftPendingITEs(nonground bool) (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, k.manager.DelRef(&proof)) }()
-	batch, err := macros.NewFormulaBatch(k.manager)
+	batch, err := k.newPendingFormulaBatch()
 	if err != nil {
 		return err
 	}
@@ -110,7 +110,7 @@ func (k *SMTKernel) eliminatePendingTermITEs() (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, k.manager.DelRef(&proof)) }()
-	batch, err := macros.NewFormulaBatch(k.manager)
+	batch, err := k.newPendingFormulaBatch()
 	if err != nil {
 		return err
 	}

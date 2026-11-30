@@ -7,7 +7,6 @@ import (
 	"errors"
 
 	"github.com/glycerine/g3/pkg/ast"
-	"github.com/glycerine/g3/pkg/ast/macros"
 	"github.com/glycerine/g3/pkg/util/diagnostic"
 )
 
@@ -29,7 +28,7 @@ func (k *SMTKernel) inferPendingPatterns() (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, k.manager.DelRef(&proof)) }()
-	batch, err := macros.NewFormulaBatch(k.manager)
+	batch, err := k.newPendingFormulaBatch()
 	if err != nil {
 		return err
 	}

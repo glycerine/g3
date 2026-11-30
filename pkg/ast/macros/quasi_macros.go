@@ -464,7 +464,7 @@ func (q *QuasiMacros) Apply(inputs []Formula) (result *FormulaBatch, changed boo
 	if err != nil {
 		return nil, false, err
 	}
-	result, err = NewFormulaBatch(q.manager)
+	result, err = q.macros.NewFormulaBatch(len(inputs))
 	if err != nil {
 		return nil, false, err
 	}

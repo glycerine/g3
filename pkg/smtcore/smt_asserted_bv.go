@@ -7,7 +7,6 @@ import (
 	"errors"
 
 	"github.com/glycerine/g3/pkg/ast"
-	"github.com/glycerine/g3/pkg/ast/macros"
 )
 
 func (k *SMTKernel) applyPendingBit2Int() (result error) {
@@ -29,7 +28,7 @@ func (k *SMTKernel) applyPendingBit2Int() (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, k.manager.DelRef(&proof)) }()
-	batch, err := macros.NewFormulaBatch(k.manager)
+	batch, err := k.newPendingFormulaBatch()
 	if err != nil {
 		return err
 	}
@@ -63,7 +62,7 @@ func (k *SMTKernel) maximizePendingBVSharing() (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, k.manager.DelRef(&proof)) }()
-	batch, err := macros.NewFormulaBatch(k.manager)
+	batch, err := k.newPendingFormulaBatch()
 	if err != nil {
 		return err
 	}

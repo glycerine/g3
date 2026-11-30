@@ -32,7 +32,7 @@ func (k *SMTKernel) normalizePendingAssertions() (result error) {
 	if err != nil {
 		return err
 	}
-	batch, err := macros.NewFormulaBatch(k.manager)
+	batch, err := k.newPendingFormulaBatch()
 	if err != nil {
 		return err
 	}
