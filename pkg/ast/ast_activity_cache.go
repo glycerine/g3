@@ -39,6 +39,61 @@ type activityCacheEntries struct {
 	pending       bool
 }
 
+// A closed cache leaves narrow table and queue storage with its manager for
+// the next cache. Rewriters open and close caches far more often than they
+// fill them, and most tables stay narrow, so a few narrow sets serve nearly
+// every cache. An idle manager retains at most activityFreeSets sets of two
+// arrays of activityFreeCells cells and one queue: about 18 KiB. Wider storage
+// goes back to the collector. The manager and its caches are confined to one
+// goroutine.
+const (
+	activityFreeSets  = 4  // sets retained per manager
+	activityFreeCells = 80 // widest cell array retained: a table of 64 slots
+	activityFreeQueue = 64 // longest eviction queue retained
+)
+
+// recycleActivityEntries retains the storage of entries whose references were
+// all released.
+func (m *ASTManager) recycleActivityEntries(e *activityCacheEntries) {
+	if e == nil || e.pending || e.incomingHeld || len(m.activityFree) >= activityFreeSets {
+		return
+	}
+	t := &e.table
+	var widest [2][]activityChashCell
+	for _, cells := range [...][]activityChashCell{t.cells, t.spare, t.small} {
+		switch c := cap(cells); {
+		case c == 0 || c > activityFreeCells:
+		case c > cap(widest[0]):
+			widest[0], widest[1] = cells, widest[0]
+		case c > cap(widest[1]):
+			widest[1] = cells
+		}
+	}
+	queue := e.queue[:0]
+	if cap(queue) > activityFreeQueue {
+		queue = nil
+	}
+	if widest[0] == nil && queue == nil {
+		return
+	}
+	*e = activityCacheEntries{queue: queue}
+	e.table.spare, e.table.small, e.table.recycled = widest[0], widest[1], true
+	m.activityFree = append(m.activityFree, e)
+}
+
+// newActivityEntries returns empty entries, reusing retained storage. A
+// recycled table is a zero table with spares, so its first insertion
+// initializes it exactly like a new one.
+func (m *ASTManager) newActivityEntries() *activityCacheEntries {
+	if n := len(m.activityFree); n != 0 {
+		e := m.activityFree[n-1]
+		m.activityFree[n-1] = nil
+		m.activityFree = m.activityFree[:n-1]
+		return e
+	}
+	return new(activityCacheEntries)
+}
+
 func activityCacheBytes() uint64 {
 	// The cache constructor reserves its complete logical header. First
 	// insertion uses the same native Go allocation policy as table growth.
@@ -189,7 +244,7 @@ func (c *ActivityCache) Insert(k, v ASTHandle) (err error) {
 		}
 	}
 	if c.activityCacheEntries == nil {
-		c.activityCacheEntries = new(activityCacheEntries)
+		c.activityCacheEntries = m.newActivityEntries()
 	}
 	if c.unused >= c.maxUnused {
 		ready = false // eviction may invoke a destructor before acquisition
@@ -309,6 +364,7 @@ func (c *ActivityCache) clear(cleanup bool) (err error) {
 		return e
 	}
 	if cleanup {
+		c.manager.recycleActivityEntries(c.activityCacheEntries)
 		c.activityCacheEntries = nil
 	} else if c.activityCacheEntries != nil {
 		c.table.reset()
@@ -345,6 +401,7 @@ func (c *ActivityCache) Close() error {
 	if e := c.decRefs(); e != nil {
 		return e
 	}
+	c.manager.recycleActivityEntries(c.activityCacheEntries)
 	c.activityCacheEntries = nil
 	c.manager.BudgetField.Release(activityCacheBytes())
 	c.closed = true

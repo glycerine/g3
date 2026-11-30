@@ -33,22 +33,38 @@ type activityChashtable struct {
 	// capacity; the source returns these to the allocator. Its cells are
 	// rewritten before reuse.
 	spare []activityChashCell
+	// small is a second, narrow spare. Only a table built on recycled
+	// storage has one, so a new table retains exactly one spare as before.
+	// With two spares a table that regrows to a width its storage reached
+	// earlier alternates between them and allocates nothing.
+	small    []activityChashCell
+	recycled bool
 }
 
+// alloc returns n cleared cells, from the narrowest spare that fits.
 func (t *activityChashtable) alloc(n int32) []activityChashCell {
-	if s := t.spare; int32(cap(s)) >= n {
-		t.spare = nil
-		cells := s[:n]
-		clear(cells)
-		return cells
+	from := &t.small
+	if int32(cap(t.small)) < n {
+		from = &t.spare
+		if int32(cap(t.spare)) < n {
+			return make([]activityChashCell, n)
+		}
 	}
-	return make([]activityChashCell, n)
+	cells := (*from)[:n]
+	*from = nil
+	clear(cells)
+	return cells
 }
 
-// keep offers a cell array the table no longer uses as its spare.
+// keep offers a cell array the table no longer uses as its spare. On
+// recycled storage the narrower of the two becomes the small spare while it
+// stays within the recycling width.
 func (t *activityChashtable) keep(cells []activityChashCell) {
 	if cap(cells) > cap(t.spare) {
-		t.spare = cells
+		cells, t.spare = t.spare, cells
+	}
+	if c := cap(cells); t.recycled && c <= activityFreeCells && c > cap(t.small) {
+		t.small = cells
 	}
 }
 

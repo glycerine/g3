@@ -352,6 +352,9 @@ type ASTManager struct {
 	traceExecuting, formatExecuting              bool
 	Closed, sourceDTStarted, constructorComplete bool
 
+	// activityFree holds table and queue storage of closed activity caches.
+	activityFree []*activityCacheEntries
+
 	exprSubstitutions          map[arena.SmallBytesRef]*astExprSubstState
 	lastExprSubstitution       *astExprSubstState
 	scopedExprSubstitutions    map[arena.SmallBytesRef]*astScopedExprSubstState
