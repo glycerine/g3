@@ -43,13 +43,13 @@ type activityCacheEntries struct {
 // the next cache. Rewriters open and close caches far more often than they
 // fill them, and most tables stay narrow, so a few narrow sets serve nearly
 // every cache. An idle manager retains at most activityFreeSets sets of two
-// arrays of activityFreeCells cells and one queue: about 18 KiB. Wider storage
+// arrays of activityFreeCells cells and one queue: about 38 KiB. Wider storage
 // goes back to the collector. The manager and its caches are confined to one
 // goroutine.
 const (
-	activityFreeSets  = 4  // sets retained per manager
-	activityFreeCells = 80 // widest cell array retained: a table of 64 slots
-	activityFreeQueue = 64 // longest eviction queue retained
+	activityFreeSets  = 4   // sets retained per manager
+	activityFreeCells = 160 // widest cell array retained: a table of 128 slots
+	activityFreeQueue = 128 // longest eviction queue retained
 )
 
 // recycleActivityEntries retains the storage of entries whose references were
