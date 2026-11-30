@@ -97,3 +97,87 @@ func TestScannerErrorsAreTerminal(t *testing.T) {
 		t.Fatal("quoted error", diagnostics.String())
 	}
 }
+
+// scannerPlainReader hides the rune methods of its reader, so the scanner
+// must supply its own buffer.
+type scannerPlainReader struct{ r *strings.Reader }
+
+func (p scannerPlainReader) Read(b []byte) (int, error) { return p.r.Read(b) }
+
+// A reader that already scans runes is read directly. It must yield the same
+// tokens, texts, positions and diagnostics as the buffered path, including
+// after lookahead, invalid UTF-8 and an unterminated token at end of input.
+func TestScannerReadsRuneScannersWithoutBuffering(t *testing.T) {
+	inputs := []string{
+		"(+ weight generation)",
+		"(foo :bar 12 3.25 #x0f #b101 |quoted symbol| \"a\\\"b\" {note}\n; skip\n)",
+		"-20 op[12:name:3] #xF",
+		"(a\xff\xfeb été 12x 3..4)",
+		"|unterminated",
+		"\"open string",
+		"",
+		"   \n\t ",
+		"(((()",
+	}
+	type step struct {
+		token          Token
+		id, number     string
+		line, position int
+		size           uint32
+	}
+	scan := func(s *Scanner) []step {
+		var steps []step
+		for i := 0; i < 64; i++ {
+			token := s.Scan()
+			steps = append(steps, step{token, s.ID(), scannerNumberText(s), s.Line(), s.Position(), s.BitVectorSize()})
+			if token == EndOfFile || token == ScanError {
+				break
+			}
+		}
+		return steps
+	}
+	for _, smt2 := range []bool{false, true} {
+		for _, input := range inputs {
+			var directLog, bufferedLog bytes.Buffer
+			direct := NewScanner(strings.NewReader(input), &directLog, smt2, smt2, testScannerNumerals)
+			buffered := NewScanner(scannerPlainReader{strings.NewReader(input)}, &bufferedLog, smt2, smt2, testScannerNumerals)
+			got, want := scan(direct), scan(buffered)
+			if len(got) != len(want) {
+				t.Fatalf("%q: %d tokens read directly, %d buffered", input, len(got), len(want))
+			}
+			for i := range got {
+				if got[i] != want[i] {
+					t.Fatalf("%q token %d: direct %+v, buffered %+v", input, i, got[i], want[i])
+				}
+			}
+			if directLog.String() != bufferedLog.String() {
+				t.Fatalf("%q: diagnostics differ: %q, %q", input, directLog.String(), bufferedLog.String())
+			}
+			if err := direct.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := buffered.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	allocs := testing.AllocsPerRun(20, func() {
+		s := NewScanner(strings.NewReader("(+ weight generation)"), nil, false, false, testScannerNumerals)
+		for s.Scan() != EndOfFile {
+		}
+		_ = s.Close()
+	})
+	// The reader, the scanner and its identifier texts; no 4 KiB buffer.
+	bytesPerRun := testing.Benchmark(func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			s := NewScanner(strings.NewReader("(+ weight generation)"), nil, false, false, testScannerNumerals)
+			for s.Scan() != EndOfFile {
+			}
+			_ = s.Close()
+		}
+	}).AllocedBytesPerOp()
+	if bytesPerRun >= 2048 {
+		t.Fatalf("scanning a short option string allocated %d bytes in %v allocations", bytesPerRun, allocs)
+	}
+}

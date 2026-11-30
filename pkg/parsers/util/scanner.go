@@ -34,7 +34,7 @@ type Parameter struct {
 }
 
 type Scanner struct {
-	reader         *bufio.Reader
+	reader         io.RuneScanner
 	errors         io.Writer
 	smt2, bvToken  bool
 	line, position int
@@ -53,7 +53,14 @@ func NewScanner(reader io.Reader, errors io.Writer, smt2, bitVectorToken bool, n
 	if errors == nil {
 		errors = io.Discard
 	}
-	return &Scanner{reader: bufio.NewReader(reader), errors: errors, smt2: smt2, bvToken: bitVectorToken, line: 1, state: Identifier, bvSize: ^uint32(0), numbers: numbers, number: unumeral.NewRational()}
+	// An in-memory reader such as strings.Reader already reads and unreads
+	// runes. Wrapping it would allocate a 4 KiB buffer for each parse of a
+	// short option string.
+	runes, ok := reader.(io.RuneScanner)
+	if !ok {
+		runes = bufio.NewReader(reader)
+	}
+	return &Scanner{reader: runes, errors: errors, smt2: smt2, bvToken: bitVectorToken, line: 1, state: Identifier, bvSize: ^uint32(0), numbers: numbers, number: unumeral.NewRational()}
 }
 
 // Close is the scanner destructor: it destroys m_number.
