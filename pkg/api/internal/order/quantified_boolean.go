@@ -31,9 +31,11 @@ func (g *groundProjection) booleanProblem() (*BooleanProblem, error) {
 		}
 	}
 	k.firstGate = int32(k.Vars + 1)
-	if !g.borrowed || k.gates == nil {
-		k.gates = make(map[uint64]int32)
+	if !g.borrowed {
+		// An earlier compiler pass may have left a table; this one starts new.
+		k.gates = nil
 	}
+	g.sizes.reserveGates(k)
 	for i := 1; i < len(g.terms); i++ {
 		t := &g.terms[i]
 		if err := k.charge(1 + int(t.count)); err != nil {

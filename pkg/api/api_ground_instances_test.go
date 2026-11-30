@@ -1,9 +1,13 @@
 package api
 
 import (
+	"fmt"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/glycerine/g3/pkg/api/internal/order"
 	"github.com/glycerine/g3/pkg/ast"
 	"github.com/glycerine/g3/pkg/solver"
 	"github.com/glycerine/g3/pkg/util/control"
@@ -224,4 +228,76 @@ func benchmarkGroundWorkerMemory(b *testing.B, input string, workers int, observ
 	b.ReportMetric(float64(proved)/float64(workers*b.N), "refutations/solver")
 	b.ReportMetric(active/float64(workers*b.N), "active-B/solver")
 	b.ReportMetric(idle/float64(workers*b.N), "released-B/solver")
+}
+
+// A pool that reserves its tables, clause stream and unit tables from sizes
+// remembered by an earlier pool must emit the same queries as one that grows
+// them from nothing, whether those sizes are too small, too large or right.
+func TestGroundInstancePoolSizeMemoryKeepsQueries(t *testing.T) {
+	wide := func(rules int) string {
+		var b strings.Builder
+		b.WriteString("(declare-sort U 0)(declare-const a U)(declare-const b U)(declare-const c U)")
+		for i := 0; i <= rules; i++ {
+			fmt.Fprintf(&b, "(declare-fun p%d (U) Bool)", i)
+		}
+		for i := 0; i < rules; i++ {
+			fmt.Fprintf(&b, "(assert (forall ((x U)) (=> (p%d x) (or (p%d x) (p%d x)))))", i, i+1, (i+2)%(rules+1))
+		}
+		fmt.Fprintf(&b, "(assert (and (p0 a) (not (p%d a))))(assert (and (p0 b) (p1 c)))(assert (not (p%d c)))", rules, rules)
+		return b.String()
+	}
+	var sizes order.ProjectionSizes
+	admitted := 0
+	for round, text := range []string{branchingGroundInstances, wide(40), branchingGroundInstances, wide(40), wide(6), wide(40)} {
+		ctx, s := orderSolver(t, text)
+		m, err := ctx.Manager()
+		astTestMust(t, err)
+		roots, err := solver.Assertions(s.solver)
+		astTestMust(t, err)
+		base, goals := roots[:len(roots)-3], roots[len(roots)-3:]
+		limit, err := control.NewReslimit(m.Budget())
+		astTestMust(t, err)
+		t.Cleanup(limit.Close)
+		astTestMust(t, limit.Push(1<<30))
+		plain, sized := order.NewGroundInstancePool(m, base), order.NewGroundInstancePool(m, base)
+		sized.SetSizes(&sizes)
+		for pass := 0; pass < 2; pass++ {
+			for i, goal := range goals {
+				want, err := plain.Project(goal, 2_000_000, 1, limit)
+				astTestMust(t, err)
+				got, err := sized.Project(goal, 2_000_000, 1, limit)
+				astTestMust(t, err)
+				if (got == nil) != (want == nil) {
+					t.Fatalf("round %d goal %d: admission changed with remembered sizes", round, i)
+				}
+				if got == nil {
+					continue
+				}
+				admitted++
+				if got.Variables != want.Variables || got.Goal != want.Goal || got.Work != want.Work || !slices.Equal(got.Clauses, want.Clauses) {
+					t.Fatalf("round %d goal %d: remembered sizes changed the query: %d variables %d clauses goal %d, want %d, %d, %d",
+						round, i, got.Variables, len(got.Clauses), got.Goal, want.Variables, len(want.Clauses), want.Goal)
+				}
+				for _, split := range []bool{false, true} {
+					wantConflict, wantComplete := want.Reduce(limit, split)
+					gotConflict, gotComplete := got.Reduce(limit, split)
+					if gotConflict != wantConflict || gotComplete != wantComplete {
+						t.Fatalf("round %d goal %d split %t: reduction changed with remembered sizes", round, i, split)
+					}
+				}
+				if !slices.Equal(got.PermanentUnits(), want.PermanentUnits()) {
+					t.Fatalf("round %d goal %d: permanent units changed with remembered sizes", round, i)
+				}
+			}
+		}
+		limit.Pop()
+		// The next pool starts from this pool's sizes, right or wrong.
+		sized.RecordSizes()
+		if sizes == (order.ProjectionSizes{}) && !sized.Disabled() && round > 0 {
+			t.Fatalf("round %d recorded no sizes", round)
+		}
+	}
+	if admitted < 12 {
+		t.Fatalf("only %d queries were admitted", admitted)
+	}
 }

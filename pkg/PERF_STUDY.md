@@ -10603,8 +10603,9 @@ With the collector off Hybrid is at parity and nested Ticket is ahead. ARM and t
 | Scan in-memory option strings without a buffered reader | `3fba35d40` | 856.4 MB |
 | Remember private proof table sizes between batches | `9e5306b5c` | 840.3 MB |
 | Wider activity tables; proof input validation storage | `f6c8be2a5`, `c9db7cb5d` | 834.5 MB |
+| Remember gate, clause and unit table sizes as well | following commit | 828.7 MB |
 
-Allocation fell 8.82% in total and 11.4% on Hybrid, with 229,000 fewer objects. Across six rounds with three layouts per side:
+Allocation fell 9.44% in total, with 232,000 fewer objects. At `c9db7cb5d` (834.5 MB, 11.4% less on Hybrid), across six rounds with three layouts per side:
 
 | Complete verifier | Instructions | Cycles | Elapsed |
 |---|---:|---:|---:|
@@ -10616,7 +10617,7 @@ Allocation fell 8.82% in total and 11.4% on Hybrid, with 229,000 fewer objects. 
 | Nested Ticket | −3.41% | −4.02% | −3.82% |
 | Total | −2.35% | −2.45% | −2.37% |
 
-The 80.7 MB removed predicts about 360M instructions at 4.5 per byte; the measured total is 460M, the rest being the allocations themselves.
+The 80.7 MB removed by then predicts about 360M instructions at 4.5 per byte; the measured total is 460M, the rest being the allocations themselves. The last row's 5.8 MB was accepted on allocated bytes, the complete suite and the 228 transcripts; its timing has not been measured separately.
 
 **Ownership.** Every recycler is a field of an object that one solver already owns and mutates without a lock: the kernel's macro manager, one proof batch, or the AST manager, whose lock type is the no-op `astOwnerConfined`. None is package-level and no buffer returns to a different owner. Each has a test that runs four owners on separate goroutines; those tests also pass under the race detector. Idle retention is bounded: formula rows are released when a reduction ends, projection and validation scratch die with their batch, and a manager keeps at most four sets of two 160-cell activity tables (about 38 KiB). The 1,024-manager activity benchmark is unchanged at 16.6 KB per populated cache. Sizes remembered between batches are plain counts.
 

@@ -224,9 +224,11 @@ type groundProjection struct {
 	sharedPremises bool
 	// A borrowed projection reuses the buffers it was lent, including the
 	// zeroed tables below, in place of fresh allocations.
-	borrowed           bool
-	counts             []uint64
-	termLiterals       []int32
+	borrowed     bool
+	counts       []uint64
+	termLiterals []int32
+	// sizes, when remembered, also presizes the Boolean encoding.
+	sizes              *ProjectionSizes
 	manager            *ast.ASTManager
 	compiler           bitCompiler
 	input              []projectionNode

@@ -51,3 +51,38 @@ func TestSizedGroundProjectionStartsEmpty(t *testing.T) {
 	}
 	(*ProjectionSizes)(nil).record(&g)
 }
+
+// The Boolean encoding reserves its gate table and node list once, keeps a
+// table that is already there, and is recorded with the projection.
+func TestProjectionSizesReserveAndRecordGates(t *testing.T) {
+	var k bitCompiler
+	(*ProjectionSizes)(nil).reserveGates(&k)
+	if k.gates == nil || cap(k.nodes) != 0 {
+		t.Fatal("a compiler without remembered sizes did not get an empty gate table")
+	}
+	kept := k.gates
+	sizes := ProjectionSizes{gates: 200, nodes: 200}
+	sizes.reserveGates(&k)
+	if len(kept) != 0 || cap(k.nodes) != 254 {
+		t.Fatalf("reserved %d nodes beside an existing table", cap(k.nodes))
+	}
+	k.gates[7] = 3
+	k.nodes = append(k.nodes, bitGate{a: 1, b: 2})
+	sizes.reserveGates(&k)
+	if k.gates[7] != 3 || len(k.nodes) != 1 {
+		t.Fatal("a second reservation replaced live gates")
+	}
+	huge := ProjectionSizes{gates: 1 << 30, nodes: 1 << 30}
+	var wide bitCompiler
+	huge.reserveGates(&wide)
+	if cap(wide.nodes) != bitCompilerLimit {
+		t.Fatalf("reserved %d nodes", cap(wide.nodes))
+	}
+	g := groundProjection{input: make([]projectionNode, 3), compiler: k}
+	g.compiler.Vars, g.compiler.Clauses = 9, make([]BooleanClause, 4)
+	var recorded ProjectionSizes
+	recorded.record(&g)
+	if recorded.gates != 1 || recorded.nodes != 1 || recorded.clauses != 4 || recorded.vars != 9 || recorded.input != 3 {
+		t.Fatalf("recorded %+v", recorded)
+	}
+}

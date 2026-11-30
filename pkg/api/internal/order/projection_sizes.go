@@ -12,6 +12,8 @@ import "github.com/glycerine/g3/pkg/ast"
 type ProjectionSizes struct {
 	input, children, terms, arguments int
 	sources, symbols, applications    int
+	// The Boolean encoding of the same projection.
+	gates, nodes, clauses, vars int
 }
 
 // The parser stops beyond 12,000 input nodes and grounding beyond 65,000
@@ -35,9 +37,26 @@ func (s *ProjectionSizes) record(g *groundProjection) {
 	if s == nil {
 		return
 	}
+	k := &g.compiler
 	*s = ProjectionSizes{
 		input: len(g.input), children: len(g.children), terms: len(g.terms), arguments: len(g.arguments),
 		sources: len(g.sourceIDs), symbols: len(g.symbols), applications: len(g.applications),
+		gates: len(k.gates), nodes: len(k.nodes), clauses: len(k.Clauses), vars: k.Vars,
+	}
+}
+
+// reserveGates presizes the gate table and node list of a compiler that has
+// neither yet. Both hold at most bitCompilerLimit gates.
+func (s *ProjectionSizes) reserveGates(k *bitCompiler) {
+	var gates, nodes int
+	if s != nil {
+		gates, nodes = reserveSize(s.gates, bitCompilerLimit), reserveSize(s.nodes, bitCompilerLimit)
+	}
+	if k.gates == nil {
+		k.gates = make(map[uint64]int32, gates)
+	}
+	if cap(k.nodes) == 0 && nodes != 0 {
+		k.nodes = make([]bitGate, 0, nodes)
 	}
 }
 
@@ -49,6 +68,7 @@ func newSizedGroundProjection(m *ast.ASTManager, steps uint32, s *ProjectionSize
 	}
 	g := groundProjection{
 		manager:      m,
+		sizes:        s,
 		input:        make([]projectionNode, 1, max(1, reserveSize(s.input, projectionInputLimit))),
 		terms:        make([]groundApplication, 1, max(1, reserveSize(s.terms, projectionTermLimit))),
 		sourceIDs:    make(map[ast.ASTHandle]uint32, reserveSize(s.sources, projectionInputLimit)),

@@ -78,8 +78,18 @@ func (p *GroundInstancePool) start(steps uint32) {
 	k := &p.g.compiler
 	k.Vars = 1
 	k.firstGate = 2
-	k.gates = make(map[uint64]int32)
-	k.Clauses = []BooleanClause{{1}}
+	p.sizes.reserveGates(k)
+	var remembered ProjectionSizes
+	if p.sizes != nil {
+		remembered = *p.sizes
+	}
+	// The clause stream and the unit tables grow with every sibling goal.
+	k.Clauses = make([]BooleanClause, 1, max(1, reserveSize(remembered.clauses, 4*bitCompilerLimit)))
+	k.Clauses[0] = BooleanClause{1}
+	if vars := reserveSize(remembered.vars+1, 2*bitCompilerLimit+2); remembered.vars != 0 {
+		p.units.values = make([]int8, 0, vars)
+		p.units.occurrences = make([][]int32, 0, 2*vars)
+	}
 	if p.observed == nil {
 		p.installed = make(map[[8]ast.ASTHandle]bool)
 	}
