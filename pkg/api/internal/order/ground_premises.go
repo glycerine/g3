@@ -16,6 +16,15 @@ type GroundPremises struct {
 	index     *groundTermIndex
 	units     groundUnits
 	conflict  bool
+	// Sizes optionally remembers table sizes across the batches of one
+	// context. It survives every reset of the premises.
+	Sizes *ProjectionSizes
+}
+
+// reset replaces the premises and keeps the caller's size memory.
+func (p *GroundPremises) reset(next GroundPremises) {
+	next.Sizes = p.Sizes
+	*p = next
 }
 
 // PreparedFor reports whether propagation can reuse the index for these
@@ -39,12 +48,12 @@ func (p *GroundPremises) Refutes(m *ast.ASTManager, assertions []ast.ASTHandle, 
 	base := assertions[:len(assertions)-1]
 	budget := int(min(steps, 1_000_000))
 	if p.manager != m || !slices.Equal(p.base, base) || p.index == nil && steps > p.attempted {
-		*p = GroundPremises{manager: m, base: slices.Clone(base), attempted: steps}
+		p.reset(GroundPremises{manager: m, base: slices.Clone(base), attempted: steps})
 		var quantified bool
 		for _, premise := range base {
 			quantified, err = m.HasQuantifiers(premise)
 			if err != nil {
-				*p = GroundPremises{}
+				p.reset(GroundPremises{})
 				return false, err
 			}
 			if quantified {
@@ -54,16 +63,16 @@ func (p *GroundPremises) Refutes(m *ast.ASTManager, assertions []ast.ASTHandle, 
 		if !quantified {
 			return false, nil
 		}
-		g := newGroundProjection(m, uint32(budget))
+		g := newSizedGroundProjection(m, uint32(budget), p.Sizes)
 		problem, err := g.problem(assertions, true, nil)
 		if err != nil {
 			if err == errBitLimit || err == inapplicable {
 				if m.ResourceLimit().CancelFlag() {
-					*p = GroundPremises{}
+					p.reset(GroundPremises{})
 				}
 				return false, nil
 			}
-			*p = GroundPremises{}
+			p.reset(GroundPremises{})
 			return false, err
 		}
 		budget -= int(problem.Work)
@@ -71,10 +80,11 @@ func (p *GroundPremises) Refutes(m *ast.ASTManager, assertions []ast.ASTHandle, 
 		conflict, ok := units.prepare(m, problem.Vars, &budget)
 		if !ok {
 			if m.ResourceLimit().CancelFlag() {
-				*p = GroundPremises{}
+				p.reset(GroundPremises{})
 			}
 			return false, nil
 		}
+		p.Sizes.record(&g)
 		p.index = &groundTermIndex{
 			global: g.global, sourceIDs: g.sourceIDs, symbols: g.symbols,
 			applications: g.applications, terms: g.terms,

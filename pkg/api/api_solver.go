@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/glycerine/g3/pkg/api/internal/order"
 	"github.com/glycerine/g3/pkg/ast"
 	"github.com/glycerine/g3/pkg/cmd_context"
 	_ "github.com/glycerine/g3/pkg/engine" // generated parameter collectors
@@ -47,6 +48,11 @@ type smtContextState struct {
 	closed              bool
 	// NewSMTContext creates its own arena. Internal callers can supply a smaller budget.
 	ownsDefaultArena bool
+	// proofSizes remembers how large the private proof tables of the last
+	// batch grew, so the next batch of this context reserves them once.
+	proofSizes struct {
+		ground, quantified, instances, guarded, agreement order.ProjectionSizes
+	}
 }
 
 // NewSMTContext constructs an independent solver context with source defaults.

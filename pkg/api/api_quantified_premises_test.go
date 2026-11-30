@@ -143,6 +143,111 @@ func TestQuantifiedPremisesScratchMatchesFreshProjection(t *testing.T) {
 	}
 }
 
+// Size memory carried from one batch to the next only reserves storage. A
+// memory that is absent, exact, far too small or far too large must leave
+// every projection and every ground refutation unchanged.
+func TestProofSizeMemoryDoesNotChangeProjections(t *testing.T) {
+	type fixture struct {
+		m     *ast.ASTManager
+		roots []ast.ASTHandle
+	}
+	load := func(width int) fixture {
+		c, s := orderSolver(t, quantifiedScratchInput(width))
+		m, err := c.Manager()
+		astTestMust(t, err)
+		roots, err := solver.Assertions(s.solver)
+		astTestMust(t, err)
+		return fixture{m, roots}
+	}
+	small, wide := load(3), load(90)
+	// One memory serves a small batch, then a wide one, then a small one
+	// again, so each batch after the first starts from a wrong size.
+	var quantified, ground order.ProjectionSizes
+	for round, f := range []fixture{small, wide, small, wide, wide} {
+		base, goals := f.roots[:3], f.roots[3:]
+		cached := order.QuantifiedPremises{Sizes: &quantified}
+		remembered := order.GroundPremises{Sizes: &ground}
+		var plain order.GroundPremises
+		for pass := 0; pass < 2; pass++ {
+			for i, goal := range goals {
+				rows := append(slices.Clone(base), goal)
+				for _, budget := range []uint32{orderProofSteps, 300, 5} {
+					want, err := order.ProjectQuantifiedGoal(f.m, rows, budget)
+					astTestMust(t, err)
+					got, err := cached.Project(f.m, rows, budget)
+					astTestMust(t, err)
+					if (got == nil) != (want == nil) || got != nil && (got.Vars != want.Vars || got.Work != want.Work || !slices.Equal(got.Clauses, want.Clauses)) {
+						t.Fatalf("round %d goal %d budget %d: size memory changed the projection", round, i, budget)
+					}
+				}
+				want, err := plain.Refutes(f.m, rows, orderProofSteps)
+				astTestMust(t, err)
+				got, err := remembered.Refutes(f.m, rows, orderProofSteps)
+				astTestMust(t, err)
+				if got != want {
+					t.Fatalf("round %d goal %d: size memory changed the ground refutation from %v to %v", round, i, want, got)
+				}
+			}
+		}
+	}
+	if quantified == (order.ProjectionSizes{}) {
+		t.Fatal("the quantified premises recorded no sizes")
+	}
+	// Ground goals build the shared term index. Chains of different lengths
+	// alternate, so its remembered size is wrong for every rebuild but one.
+	chain := func(length int) fixture {
+		var input strings.Builder
+		input.WriteString("(declare-sort U 0)(declare-const a U)")
+		for i := 0; i <= length; i++ {
+			fmt.Fprintf(&input, "(declare-fun p%d (U) Bool)", i)
+		}
+		for i := 0; i < length; i++ {
+			fmt.Fprintf(&input, "(assert (forall ((x U)) (=> (p%d x) (p%d x))))", i, i+1)
+		}
+		fmt.Fprintf(&input, "(assert (and (p0 a) (not (p%d a))))(assert (and (p%d a) (not (p0 a))))", length, length)
+		c, s := orderSolver(t, input.String())
+		m, err := c.Manager()
+		astTestMust(t, err)
+		roots, err := solver.Assertions(s.solver)
+		astTestMust(t, err)
+		return fixture{m, roots}
+	}
+	short, long := chain(4), chain(40)
+	for round, f := range []fixture{short, long, short, long, long} {
+		base := f.roots[:len(f.roots)-2]
+		remembered := order.GroundPremises{Sizes: &ground}
+		for i := 0; i < 6; i++ {
+			rows := append(slices.Clone(base), f.roots[len(base)+i%2])
+			got, err := remembered.Refutes(f.m, rows, orderProofSteps)
+			if err != nil || got != (i%2 == 0) {
+				t.Fatalf("round %d goal %d: ground refutation returned %v, %v", round, i, got, err)
+			}
+		}
+		if ground == (order.ProjectionSizes{}) {
+			t.Fatal("the ground premises recorded no sizes")
+		}
+	}
+	// With an exact memory the base parse of the next batch reserves its
+	// tables once: fewer bytes than growing them from one element.
+	rows := append(slices.Clone(wide.roots[:3]), wide.roots[4])
+	measure := func(sizes *order.ProjectionSizes) uint64 {
+		const batches = 20
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		for i := 0; i < batches; i++ {
+			batch := order.QuantifiedPremises{Sizes: sizes}
+			if q, err := batch.Project(wide.m, rows, orderProofSteps); q == nil || err != nil {
+				t.Fatal("projection failed", err)
+			}
+		}
+		runtime.ReadMemStats(&after)
+		return (after.TotalAlloc - before.TotalAlloc) / batches
+	}
+	if grown, reserved := measure(nil), measure(&quantified); reserved >= grown {
+		t.Fatalf("a remembered batch allocated %d bytes, an unremembered one %d", reserved, grown)
+	}
+}
+
 // Every batch owns its scratch. Batches of independent solvers running on
 // separate goroutines share no storage, so this is also a data-race check.
 func TestQuantifiedPremisesScratchIsOwnedByOneBatch(t *testing.T) {

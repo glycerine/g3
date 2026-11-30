@@ -17,6 +17,11 @@ type QuantifiedPremises struct {
 	sourceIDs, symbols map[ast.ASTHandle]uint32
 	work, nextPoll     int
 	scratch            projectionScratch
+	// Sizes optionally remembers table sizes across the batches of one
+	// context. It survives a change of base.
+	Sizes *ProjectionSizes
+	// peak is the widest input and edge table any goal of this base reached.
+	peakInput, peakChildren int
 }
 
 func (g *groundProjection) readInputs(assertions []ast.ASTHandle, ids []uint32) error {
@@ -44,7 +49,19 @@ func (p *QuantifiedPremises) readBase(g *groundProjection, base []ast.ASTHandle,
 		copy(ids, p.roots)
 		g.input, g.children = p.input, p.children
 	} else {
-		*p = QuantifiedPremises{}
+		*p = QuantifiedPremises{Sizes: p.Sizes}
+		if g.borrowed {
+			// A borrowed projection has no input table until it parses a
+			// base. Reserve room for the base and the widest goal after it.
+			var sizes ProjectionSizes
+			if p.Sizes != nil {
+				sizes = *p.Sizes
+			}
+			g.input = make([]projectionNode, 1, max(1, reserveSize(sizes.input, projectionInputLimit)))
+			if n := reserveSize(sizes.children, 4*projectionInputLimit); n != 0 {
+				g.children = make([]uint32, 0, n)
+			}
+		}
 		if err := g.readInputs(base, ids); err != nil {
 			return err
 		}

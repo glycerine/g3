@@ -25,7 +25,7 @@ func (p *QuantifiedPremises) Project(m *ast.ASTManager, assertions []ast.ASTHand
 	if p == nil {
 		g = newGroundProjection(m, steps)
 	} else {
-		g = p.scratch.lend(m, steps)
+		g = p.scratch.lend(m, steps, p.Sizes)
 	}
 	problem, err := g.problem(assertions, false, p)
 	if p != nil {
@@ -58,9 +58,11 @@ type projectionScratch struct {
 	implications                  []groundImplication
 }
 
-func scratchHandleMap(m map[ast.ASTHandle]uint32) map[ast.ASTHandle]uint32 {
+// scratchHandleMap clears a retained map, or makes one with room for size
+// entries when the scratch has none yet.
+func scratchHandleMap(m map[ast.ASTHandle]uint32, size int) map[ast.ASTHandle]uint32 {
 	if m == nil {
-		return make(map[ast.ASTHandle]uint32)
+		return make(map[ast.ASTHandle]uint32, size)
 	}
 	clear(m)
 	return m
@@ -79,16 +81,23 @@ func zeroedUint32s(buf []uint32, n int) []uint32 {
 // lend builds an empty projection over the scratch storage. The scratch gives
 // up every buffer until reclaim, so a projection that moves a buffer to a
 // longer-lived owner cannot leave an alias behind.
-func (s *projectionScratch) lend(m *ast.ASTManager, steps uint32) groundProjection {
+//
+// The first projection of a batch parses the base into the maps it is lent
+// here, so an empty scratch sizes them from the remembered base. The input
+// table itself comes from the parsed premises or from readBase.
+func (s *projectionScratch) lend(m *ast.ASTManager, steps uint32, sizes *ProjectionSizes) groundProjection {
+	var remembered ProjectionSizes
+	if sizes != nil {
+		remembered = *sizes
+	}
 	g := groundProjection{
 		manager:      m,
 		borrowed:     true,
-		input:        []projectionNode{{}},
 		terms:        append(s.terms[:0], groundApplication{}),
 		arguments:    s.arguments[:0],
-		sourceIDs:    scratchHandleMap(s.sourceIDs),
-		symbols:      scratchHandleMap(s.symbols),
-		constants:    scratchHandleMap(s.constants),
+		sourceIDs:    scratchHandleMap(s.sourceIDs, reserveSize(remembered.sources, projectionInputLimit)),
+		symbols:      scratchHandleMap(s.symbols, reserveSize(remembered.symbols, projectionInputLimit)),
+		constants:    scratchHandleMap(s.constants, 0),
 		applications: s.applications,
 		global:       s.global, local: s.local, version: s.version,
 		counts:       s.counts,
@@ -117,6 +126,15 @@ func (s *projectionScratch) lend(m *ast.ASTManager, steps uint32) groundProjecti
 // added behind their prefix, so the next goal appends without copying them.
 func (p *QuantifiedPremises) reclaim(g *groundProjection) {
 	if g.parsedPremises == p && len(g.input) >= len(p.input) && len(g.children) >= len(p.children) {
+		if p.Sizes != nil {
+			// Remember the base's own maps and the widest tables a goal
+			// needed behind it.
+			p.peakInput, p.peakChildren = max(p.peakInput, len(g.input)), max(p.peakChildren, len(g.children))
+			*p.Sizes = ProjectionSizes{
+				input: p.peakInput, children: p.peakChildren,
+				sources: len(p.sourceIDs), symbols: len(p.symbols),
+			}
+		}
 		p.input, p.children = g.input[:len(p.input)], g.children[:len(p.children)]
 	}
 	p.scratch = projectionScratch{

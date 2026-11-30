@@ -34,8 +34,26 @@ func (s *groundInstanceSolver) close() error {
 	if err := s.sat.close(); err != nil {
 		return err
 	}
+	// The next pool of this kind starts with tables of this pool's size.
+	s.pool.RecordSizes()
 	*s = groundInstanceSolver{}
 	return nil
+}
+
+// poolSizes selects the context's size memory for one kind of pool. Observed
+// and ordinary searches share a pool, as do their sizes.
+func poolSizes(src *APISimpleSolver, mode groundInstanceMode) *order.ProjectionSizes {
+	if src == nil || src.owner == nil {
+		return nil
+	}
+	sizes := &src.owner.proofSizes
+	switch mode {
+	case guardedCaseSearch:
+		return &sizes.guarded
+	case predicateAgreementSearch:
+		return &sizes.agreement
+	}
+	return &sizes.instances
 }
 
 type groundInstanceMode uint8
@@ -70,6 +88,7 @@ func (s *groundInstanceSolver) proveInstances(src *APISimpleSolver, m *ast.ASTMa
 			return false, err
 		}
 		s.pool = order.NewGroundInstancePool(m, base)
+		s.pool.SetSizes(poolSizes(src, mode))
 	}
 	if s.pool.Disabled() {
 		return false, nil

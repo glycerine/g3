@@ -298,6 +298,11 @@ func (p *orderProofState) proveWithGoal(maxSteps uint32, reuse bool, goal ast.AS
 
 func (p *orderProofState) proveAssertions(parent *ast.ASTManager, assertions []ast.ASTHandle, maxSteps uint32, reuse bool) (bool, error) {
 	s := p.source
+	if s.owner != nil {
+		// Consecutive batches of one context project premises of similar size.
+		p.groundPremises.Sizes = &s.owner.proofSizes.ground
+		p.quantifiedPremises.Sizes = &s.owner.proofSizes.quantified
+	}
 	limit := parent.ResourceLimit()
 	combined, ok := s.solver.(*solver.CombinedSolver)
 	original := ok && combined.HasOriginalAssertions()

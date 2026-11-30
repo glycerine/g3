@@ -24,6 +24,24 @@ type GroundInstancePool struct {
 	instances                 map[groundRuleInstance]bool
 	groundBoolEncoding
 	units instanceUnits
+	// sizes optionally remembers table sizes across the pools of one context.
+	sizes *ProjectionSizes
+}
+
+// SetSizes lets the pool reserve its tables from, and report them to, the
+// caller's size memory. Call it before the first projection.
+func (p *GroundInstancePool) SetSizes(sizes *ProjectionSizes) {
+	if p != nil {
+		p.sizes = sizes
+	}
+}
+
+// RecordSizes remembers how far a working pool's tables grew. A disabled or
+// unused pool reports nothing.
+func (p *GroundInstancePool) RecordSizes() {
+	if p != nil && !p.disabled && len(p.g.input) > 1 {
+		p.sizes.record(&p.g)
+	}
 }
 
 type flatUniversalRule struct {
@@ -56,7 +74,7 @@ func (p *GroundInstancePool) Matches(m *ast.ASTManager, base []ast.ASTHandle) bo
 }
 
 func (p *GroundInstancePool) start(steps uint32) {
-	p.g = newGroundProjection(p.manager, steps)
+	p.g = newSizedGroundProjection(p.manager, steps, p.sizes)
 	k := &p.g.compiler
 	k.Vars = 1
 	k.firstGate = 2
@@ -77,7 +95,7 @@ func (p *GroundInstancePool) start(steps uint32) {
 // disable drops an exhausted or inapplicable encoding. Retaining the premise
 // identities avoids charging every subsequent sibling for the same attempt.
 func (p *GroundInstancePool) disable() {
-	*p = GroundInstancePool{manager: p.manager, base: p.base, disabled: true}
+	*p = GroundInstancePool{manager: p.manager, base: p.base, disabled: true, sizes: p.sizes}
 }
 
 func (p *GroundInstancePool) Disabled() bool { return p.disabled }
