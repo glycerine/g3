@@ -1,6 +1,10 @@
 package smtcore
 
-import "testing"
+import (
+	"testing"
+
+	utext "github.com/glycerine/g3/pkg/util/text"
+)
 
 func seqExprSolverFixture(t *testing.T) (*SMTKernel, *SMTTheorySeq) {
 	t.Helper()
@@ -63,6 +67,31 @@ func TestSMTTheorySeqDefersExpressionSolverKernel(t *testing.T) {
 	}
 }
 
+// Setup decides once. A solver that deferred its kernel in an ordinary setup
+// does not build it in a repeated setup that runs under allocation
+// injection, where the original code found the kernel already built. Building
+// there would charge the injected budget for work the source did earlier.
+func TestSMTTheorySeqRepeatedSetupKeepsDeferral(t *testing.T) {
+	parent, theory := seqExprSolverFixture(t)
+	m := parent.manager
+	astTestMust(t, theory.Setup())
+	used := m.Budget().Used()
+	m.Budget().FailAfter(0)
+	err := theory.Setup()
+	m.Budget().FailAfter(-1)
+	astTestMust(t, err)
+	if theory.exprSolver != nil || !theory.exprSolverDeferred {
+		t.Fatal("a repeated setup under injection built the deferred kernel")
+	}
+	if after := m.Budget().Used(); after != used {
+		t.Fatalf("a repeated setup changed the budget from %d to %d", used, after)
+	}
+	// The first use still builds it.
+	if theory.seqExprSolver() == nil || theory.exprSolver == nil {
+		t.Fatal("the deferred kernel is no longer built on first use")
+	}
+}
+
 // A theory that is closed before any regular expression never builds one.
 func TestSMTTheorySeqClosesWithoutExpressionSolver(t *testing.T) {
 	parent, theory := seqExprSolverFixture(t)
@@ -90,28 +119,46 @@ func TestSMTTheorySeqSkippedSetupHasNoExpressionSolver(t *testing.T) {
 	}
 }
 
-// Allocation-failure runs keep the source construction point: the kernel is
-// built during setup, where an injected failure is reported.
-func TestSMTTheorySeqBuildsExpressionSolverAtSetupUnderInjection(t *testing.T) {
+// A traced run keeps the source construction point: the kernel is built
+// during setup.
+func TestSMTTheorySeqBuildsExpressionSolverAtSetupWhenTraced(t *testing.T) {
 	parent, theory := seqExprSolverFixture(t)
 	m := parent.manager
-	m.Budget().FailAfter(1 << 40)
-	err := theory.Setup()
-	m.Budget().FailAfter(-1)
+	stream, err := utext.NewNumericTextStream(utext.NumericTextStreamConfig{Budget: m.Budget()})
+	astTestMust(t, err)
+	m.TraceStream = stream
+	err = theory.Setup()
+	m.TraceStream = nil
+	astTestMust(t, stream.Close())
 	astTestMust(t, err)
 	if theory.exprSolver == nil || theory.exprSolverDeferred {
-		t.Fatal("an allocation-injection run deferred the nested kernel")
+		t.Fatal("a traced run deferred the nested kernel")
 	}
 	if theory.seqExprSolver() == nil {
 		t.Fatal("the eager nested solver is not reachable")
 	}
+}
 
-	_, failing := seqExprSolverFixture(t)
-	fm := failing.m
-	fm.Budget().FailAfter(0)
-	err = failing.Setup()
-	fm.Budget().FailAfter(-1)
-	if err == nil || failing.exprSolver != nil {
-		t.Fatal("an injected failure during setup was not reported", err)
+// An allocation injection campaign compares the budget around one operation
+// with a warmed-up ordinary baseline, so it defers like an ordinary run.
+// Setup reserves nothing, and an injected failure surfaces from the first
+// use, which a later use can retry.
+func TestSMTTheorySeqDefersExpressionSolverUnderInjection(t *testing.T) {
+	parent, theory := seqExprSolverFixture(t)
+	m := parent.manager
+	used := m.Budget().Used()
+	m.Budget().FailAfter(0)
+	err := theory.Setup()
+	if err != nil || theory.exprSolver != nil || !theory.exprSolverDeferred || m.Budget().Used() != used {
+		m.Budget().FailAfter(-1)
+		t.Fatal("setup under injection built or reserved the nested kernel", err)
+	}
+	err = theory.buildExprSolver()
+	m.Budget().FailAfter(-1)
+	if err == nil || theory.exprSolver != nil || !theory.exprSolverDeferred {
+		t.Fatal("an injected failure on first use was not reported", err)
+	}
+	if theory.seqExprSolver() == nil || theory.exprSolverDeferred {
+		t.Fatal("the nested kernel could not be built after a failed attempt")
 	}
 }

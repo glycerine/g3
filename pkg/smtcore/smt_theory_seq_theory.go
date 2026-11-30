@@ -90,11 +90,14 @@ func (t *SMTTheorySeq) Initialize(state *SMTInternalizerState) (result error) {
 // regular expression that needs an automaton reads the solver, and building
 // its kernel creates no AST node, so an ordinary run builds it on that first
 // use. Most solvers never see a regular expression and never pay for a
-// second kernel. Diagnostic and allocation-limited runs keep the source
-// construction point. Standalone fixtures without SMT parameters have no
-// nested solver.
+// second kernel. Diagnostic, traced and allocation-limited runs keep the
+// source construction point. Standalone fixtures without SMT parameters have
+// no nested solver.
+//
+// The first call decides. A repeated call is a no-op, exactly as it was when
+// the first call had built the solver.
 func (t *SMTTheorySeq) Setup() error {
-	if t.exprSolver != nil || t.setupSkipped || t.state == nil || t.state.smtParams == nil {
+	if t.exprSolver != nil || t.exprSolverDeferred || t.setupSkipped || t.state == nil || t.state.smtParams == nil {
 		return nil
 	}
 	if t.exprSolverAtSetup() {
@@ -104,13 +107,15 @@ func (t *SMTTheorySeq) Setup() error {
 	return nil
 }
 
-// exprSolverAtSetup reports whether this run must reproduce the source's
-// allocation order, as smtSetup does for its static feature summaries.
+// exprSolverAtSetup reports whether this run reproduces the source's
+// allocation order for its diagnostics or its memory limit. An allocation
+// injection campaign is not such a run: it compares the budget around one
+// operation with a warmed-up baseline, and that baseline, an ordinary run,
+// has not built the kernel either.
 func (t *SMTTheorySeq) exprSolverAtSetup() bool {
 	m := t.m
 	return ast.ASTSourceDebug || diagnostic.VerboseProgress || m.TraceStream != nil ||
-		m.Budget().InjectionArmed() || m.NumeralService().RuntimeOwner().AllocationLimited() ||
-		m.ResourceLimit().CancelFlag()
+		m.NumeralService().RuntimeOwner().AllocationLimited() || m.ResourceLimit().CancelFlag()
 }
 
 func (t *SMTTheorySeq) buildExprSolver() error {

@@ -7,9 +7,9 @@ import (
 )
 
 // The sequence theory builds the kernel behind its regular expression
-// automata on first use in an ordinary run, and during setup when allocation
-// failures are injected. Both must decide regular membership the same way.
-// The expected answers match this fork's native Z3.
+// automata on first use. That use can fall inside an allocation injection
+// campaign, so check an armed budget as well as an ordinary one. The expected
+// answers match this fork's native Z3.
 func TestSequenceRegexMembershipAcrossNestedSolverConstruction(t *testing.T) {
 	cases := []struct {
 		name, script string
@@ -32,16 +32,16 @@ func TestSequenceRegexMembershipAcrossNestedSolverConstruction(t *testing.T) {
 (assert (> (str.len x) 1))`, lbool.False},
 	}
 	for _, tc := range cases {
-		for _, mode := range []string{"deferred", "at setup"} {
+		for _, mode := range []string{"ordinary", "injection armed"} {
 			t.Run(tc.name+"/"+mode, func(t *testing.T) {
 				c, err := NewSMTContext()
 				astTestMust(t, err)
 				t.Cleanup(func() { astTestMust(t, c.Close()) })
 				m, err := c.Manager()
 				astTestMust(t, err)
-				if mode == "at setup" {
-					// An armed injection that never fires selects the
-					// source construction point.
+				if mode == "injection armed" {
+					// The injection never fires: every reservation of
+					// the first-use construction is merely counted.
 					m.Budget().FailAfter(1 << 40)
 					t.Cleanup(func() { m.Budget().FailAfter(-1) })
 				}
