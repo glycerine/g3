@@ -10573,3 +10573,55 @@ On solver revision `96b7139a1`, 560 paired runs covering 228 regular inputs and 
 By paired excess instructions the largest remaining gaps are Hybrid (812M), ARM (769M), POPL18 Ticket (767M) and automatic Ticket (725M). Separate GC-off measurements put total push work at 1,120M versus 545M on Hybrid, 279M versus 114M on ARM, 308M versus 144M on POPL18 Ticket, and 326M versus 164M on automatic Ticket. Automatic Ticket's concrete decide calls used 1,293M versus 594M. On POPL18 alternating-bit, pushes alone used 497M versus 237M.
 
 For first-push profiles compare physical batches, since successful private proofs move g3's first push to a later goal. Hybrid batch 32 first pushed at g3 goal 15 and Z3 goal 1. POPL18 Ticket batch 5 first pushed at goals 2 and 1. ARM batch 6 first pushed at goal 1 in both engines. Three solver-thread instruction profiles per engine and batch attribute about 105M versus 34M instructions on ARM to macro traversal. POPL18 Ticket's corresponding macro samples account for only about 2–3M per engine. Use the separate stage counters for absolute phase comparisons. The full Go suite passed across 114 package entries, including the cross-architecture FMA and repository package-comment tests. [Paired timings, reference-check drivers, first-push profiles and full test log](perf/ivy_apple/holdouts/nov28-complete-verifier-frontier.tar.xz)
+
+## November 30 — Allocation volume and the collector on complete verifiers
+
+On solver revision `ca4329df5` the Go collector accounted for most of what separates g3 from linked Z3 on Hybrid. Whole-process user instructions, medians of three runs at `GOMAXPROCS=1`:
+
+| Complete verifier | g3, GOGC=100 | g3, collector off | Z3, GOGC=100 | Z3, collector off |
+|---|---:|---:|---:|---:|
+| Hybrid | 6,601M | 5,321M | 5,824M | 5,325M |
+| ARM | 2,966M | 2,385M | 2,188M | 1,849M |
+| POPL18 Ticket | 2,253M | 1,819M | 1,480M | 1,339M |
+| Automatic Ticket | 2,712M | 2,198M | 1,973M | 1,759M |
+| POPL18 alternating-bit | 2,448M | 1,912M | 2,011M | 1,671M |
+| Nested Ticket | 2,345M | 1,832M | 2,176M | 1,971M |
+
+With the collector off Hybrid is at parity and nested Ticket is ahead. ARM and the other Tickets keep a 240–540M gap that is not collector work. The collector costs g3 19–22% of instructions at GOGC=100 and the Z3-linked binary 9–17%, because the Go frontend allocates in both. A sweep on Hybrid gave 6,685M at GOGC=100, 6,180M at 200, 5,870M at 400 and 5,405M with the collector off.
+
+**The cost follows bytes allocated.** g3 allocated 309 MB on Hybrid against 100 MB for the Z3-linked binary, with live heaps of only 5–9 MB, so a collection ran every 5–9 MB. In both engines the collector cost 4–5 instructions and about 1.9 cycles per allocated byte, whatever the bytes held. Sampled stacks on Hybrid attribute 10.9% of instructions to allocation, 6.8% to GC assist, 6.4% to write barriers and 9.7% to map operations. The allocation is a long tail: about 1,200 source lines, the largest at 2%.
+
+**How changes were judged.** `runtime.MemStats.TotalAlloc` over a complete verifier run repeats to about 0.05%, while instruction counts vary by 0.3% per run and one build against another differs by up to 1% in cycles from code layout alone. Each change was accepted on allocated bytes and all 228 reference transcripts. Timing was then compared between two groups of three binaries linked with different `-randlayout` seeds.
+
+| Change | Commit | Allocated across six verifiers |
+|---|---|---:|
+| Start | `ca4329df5` | 915.3 MB |
+| Recycle formula batch rows between preprocessing passes | `99d10900e` | 902.1 MB |
+| Reuse projection scratch across the goals of a proof batch | `d4008031a` | 882.3 MB |
+| Recycle narrow activity cache storage through the manager | `2e8cd2657` | 872.6 MB |
+| Build the sequence theory's nested kernel on first use | `f3628fd68`, `34f104db6` | 858.9 MB |
+| Scan in-memory option strings without a buffered reader | `3fba35d40` | 856.4 MB |
+| Remember private proof table sizes between batches | `9e5306b5c` | 840.3 MB |
+| Wider activity tables; proof input validation storage | `f6c8be2a5`, `c9db7cb5d` | 834.5 MB |
+
+Allocation fell 8.82% in total and 11.4% on Hybrid, with 229,000 fewer objects. Across six rounds with three layouts per side:
+
+| Complete verifier | Instructions | Cycles | Elapsed |
+|---|---:|---:|---:|
+| Hybrid | −3.00% | −3.30% | −2.80% |
+| ARM | −1.04% | −0.11% | −0.17% |
+| POPL18 Ticket | −2.13% | −2.11% | −2.28% |
+| Automatic Ticket | −1.92% | −2.26% | −2.19% |
+| POPL18 alternating-bit | −1.86% | −2.02% | −2.77% |
+| Nested Ticket | −3.41% | −4.02% | −3.82% |
+| Total | −2.35% | −2.45% | −2.37% |
+
+The 80.7 MB removed predicts about 360M instructions at 4.5 per byte; the measured total is 460M, the rest being the allocations themselves.
+
+**Ownership.** Every recycler is a field of an object that one solver already owns and mutates without a lock: the kernel's macro manager, one proof batch, or the AST manager, whose lock type is the no-op `astOwnerConfined`. None is package-level and no buffer returns to a different owner. Each has a test that runs four owners on separate goroutines; those tests also pass under the race detector. Idle retention is bounded: formula rows are released when a reduction ends, projection and validation scratch die with their batch, and a manager keeps at most four sets of two 160-cell activity tables (about 38 KiB). The 1,024-manager activity benchmark is unchanged at 16.6 KB per populated cache. Sizes remembered between batches are plain counts.
+
+**What the nested kernel taught.** Every SMT solver built a second complete kernel for the sequence theory's regular expression solver, 0.25–0.83% of instructions on inputs without strings. Building it creates no AST node or identifier, but it does intern one symbol (`expr-list`, through the static feature summary) and can add a reference page. Symbol hashes and order use the spelling, so later symbol numbers do not affect search. The first version built the kernel during setup whenever allocation injection was armed. The full suite then failed in `muz/bmc`: that campaign warms its solver in an ordinary run, so the first armed run paid for the one-time page and symbol. Injection runs now defer like ordinary runs. Run the complete suite before committing a change to when an object is built; it takes about two and a half minutes on this machine.
+
+**Not attempted, with reasons.** Enode structs are the largest single allocation line (17 MB) but callers may hold a pointer to a popped enode and detect retirement by its nil root, which reuse would defeat. `ObjMap` tables (20 MB) hand out entry pointers, so recycling a table after expansion needs an audit of every `InsertIfNotThere` caller. Rewriter `Traversal` structs (6 MB) have the same closed-owner hazard, though their frame and result slices could be recycled through a manager-level home.
+
+**Where the remaining bytes are.** After these changes the six verifiers allocate 834 MB: 311 MB in the GoIvy frontend, 163 MB in `smtcore`, about 80 MB in `api/internal/order`, 53 MB in `ast`, 38 MB in `ast/rewriter` and 25 MB in `sat`. The private ground instance proofs still allocate about 80 MB including their SAT clauses. Each proof batch parses the same base into four separate tables (quantified premises, ground premises and two instance pools). Solver and auxiliary context construction costs about 45 KB per solver, with the parameter descriptor dictionaries at 16 MB. [Drivers, probes and results](perf/ivy_apple/holdouts/nov30-allocation-and-gc.tar.xz)
