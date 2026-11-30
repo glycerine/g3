@@ -1,8 +1,11 @@
 package api
 
 import (
+	"fmt"
 	"runtime"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/glycerine/g3/pkg/api/internal/order"
@@ -44,6 +47,155 @@ func TestQuantifiedPremisesAcrossSiblingGoals(t *testing.T) {
 		check(first, orderProofSteps, false)
 		m.ResourceLimit().DecCancel()
 		check(first, orderProofSteps, true)
+	}
+}
+
+// quantifiedScratchInput has shared premises followed by goals of very
+// different widths. Each goal has one quantifier, so every row is admitted.
+func quantifiedScratchInput(width int) string {
+	var b strings.Builder
+	b.WriteString(quantifiedGoalDeclarations)
+	b.WriteString("(declare-fun g (A A) A)(declare-fun s (A A) Bool)")
+	b.WriteString("(assert (p a))(assert (not (r a b)))(assert (forall ((x A)) (=> (p x) (p (f x)))))")
+	// A narrow goal, then a wide one whose ground part nests width applications.
+	b.WriteString("(assert (forall ((x A)) (p x)))")
+	term := "a"
+	conjuncts := make([]string, 0, width)
+	for i := 0; i < width; i++ {
+		term = "(g " + term + " (f " + term + "))"
+		if i%7 == 0 {
+			term = "(f a)"
+		}
+		conjuncts = append(conjuncts, fmt.Sprintf("(or (s %s a) (not (p (f %s))) flag)", term, term))
+	}
+	b.WriteString("(assert (and (forall ((x A)(y A)) (=> (s x y) (p (g x y)))) " + strings.Join(conjuncts, " ") + "))")
+	b.WriteString("(assert (not (exists ((x B)) (r (f (f a)) x))))")
+	b.WriteString("(assert (= flag (forall ((x A)) (s x (f x)))))")
+	return b.String()
+}
+
+// The batch scratch must not leak one goal's terms, gates or marks into the
+// next. Alternate wide and narrow goals, exhausted budgets, a canceled call
+// and a changed base, and compare every result with a projection that
+// borrows nothing.
+func TestQuantifiedPremisesScratchMatchesFreshProjection(t *testing.T) {
+	c, s := orderSolver(t, quantifiedScratchInput(48))
+	m, err := c.Manager()
+	astTestMust(t, err)
+	roots, err := solver.Assertions(s.solver)
+	astTestMust(t, err)
+	base, goals := roots[:3], roots[3:]
+	var cached order.QuantifiedPremises
+	compare := func(rows []ast.ASTHandle, budget uint32) bool {
+		t.Helper()
+		want, err := order.ProjectQuantifiedGoal(m, rows, budget)
+		astTestMust(t, err)
+		got, err := cached.Project(m, rows, budget)
+		astTestMust(t, err)
+		if (got == nil) != (want == nil) {
+			t.Fatalf("admission at budget %d: scratch %v, fresh %v", budget, got != nil, want != nil)
+		}
+		if got != nil && (got.Vars != want.Vars || got.Work != want.Work || !slices.Equal(got.Clauses, want.Clauses)) {
+			t.Fatalf("scratch changed the projection at budget %d: %d vars %d clauses %d work, fresh %d vars %d clauses %d work",
+				budget, got.Vars, len(got.Clauses), got.Work, want.Vars, len(want.Clauses), want.Work)
+		}
+		return got != nil
+	}
+	with := func(goal ast.ASTHandle) []ast.ASTHandle { return append(slices.Clone(base), goal) }
+	admitted := 0
+	for round := 0; round < 3; round++ {
+		for _, i := range []int{1, 0, 1, 2, 0, 3, 1} {
+			rows := with(goals[i])
+			if compare(rows, orderProofSteps) {
+				admitted++
+			}
+			// Stop inside parsing, grounding and gate construction.
+			for _, budget := range []uint32{3, 40, 400, 2500} {
+				compare(rows, budget)
+			}
+		}
+		m.ResourceLimit().IncCancel()
+		compare(with(goals[1]), orderProofSteps)
+		m.ResourceLimit().DecCancel()
+		// A different base discards the parsed premises but keeps the scratch.
+		compare([]ast.ASTHandle{base[1], base[0], goals[1]}, orderProofSteps)
+		compare(append(slices.Clone(base[:2]), goals[0]), orderProofSteps)
+	}
+	if admitted < 15 {
+		t.Fatalf("only %d of 21 full-budget projections were admitted", admitted)
+	}
+	// Once warm, a repeated goal allocates its result and little else: here
+	// 17 allocations against 92 for a projection that borrows nothing.
+	rows := with(goals[1])
+	compare(rows, orderProofSteps)
+	fresh := testing.AllocsPerRun(5, func() {
+		if q, err := order.ProjectQuantifiedGoal(m, rows, orderProofSteps); q == nil || err != nil {
+			t.Fatal("fresh projection failed", err)
+		}
+	})
+	warm := testing.AllocsPerRun(5, func() {
+		if q, err := cached.Project(m, rows, orderProofSteps); q == nil || err != nil {
+			t.Fatal("scratch projection failed", err)
+		}
+	})
+	if warm*3 > fresh {
+		t.Fatalf("a warm projection made %v allocations against %v fresh", warm, fresh)
+	}
+}
+
+// Every batch owns its scratch. Batches of independent solvers running on
+// separate goroutines share no storage, so this is also a data-race check.
+func TestQuantifiedPremisesScratchIsOwnedByOneBatch(t *testing.T) {
+	const owners, rounds = 4, 40
+	type worker struct {
+		m      *ast.ASTManager
+		rows   [][]ast.ASTHandle
+		want   []*order.BooleanProblem
+		cached order.QuantifiedPremises
+	}
+	workers := make([]worker, owners)
+	for i := range workers {
+		c, s := orderSolver(t, quantifiedScratchInput(12+9*i))
+		m, err := c.Manager()
+		astTestMust(t, err)
+		roots, err := solver.Assertions(s.solver)
+		astTestMust(t, err)
+		w := worker{m: m}
+		for _, goal := range roots[3:] {
+			rows := append(slices.Clone(roots[:3]), goal)
+			want, err := order.ProjectQuantifiedGoal(m, rows, orderProofSteps)
+			astTestMust(t, err)
+			w.rows, w.want = append(w.rows, rows), append(w.want, want)
+		}
+		workers[i] = w
+	}
+	errs := make([]error, owners)
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			w := &workers[i]
+			for round := 0; round < rounds && errs[i] == nil; round++ {
+				j := (round*3 + i) % len(w.rows)
+				got, err := w.cached.Project(w.m, w.rows[j], orderProofSteps)
+				want := w.want[j]
+				switch {
+				case err != nil:
+					errs[i] = err
+				case (got == nil) != (want == nil):
+					errs[i] = fmt.Errorf("goal %d admission changed", j)
+				case got != nil && (got.Vars != want.Vars || got.Work != want.Work || !slices.Equal(got.Clauses, want.Clauses)):
+					errs[i] = fmt.Errorf("goal %d projection changed", j)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("owner %d: %v", i, err)
+		}
 	}
 }
 

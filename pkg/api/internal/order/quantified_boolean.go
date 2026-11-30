@@ -8,7 +8,13 @@ import "github.com/glycerine/g3/pkg/ast"
 func (g *groundProjection) booleanProblem() (*BooleanProblem, error) {
 	k := &g.compiler
 	k.Vars = 1
-	values := make([]int32, len(g.terms))
+	values := g.termLiterals
+	if !g.borrowed || cap(values) < len(g.terms) {
+		values = make([]int32, len(g.terms))
+	} else {
+		values = values[:len(g.terms)]
+		clear(values)
+	}
 	for i := 1; i < len(g.terms); i++ {
 		t := &g.terms[i]
 		if !t.boolean {
@@ -25,7 +31,9 @@ func (g *groundProjection) booleanProblem() (*BooleanProblem, error) {
 		}
 	}
 	k.firstGate = int32(k.Vars + 1)
-	k.gates = make(map[uint64]int32)
+	if !g.borrowed || k.gates == nil {
+		k.gates = make(map[uint64]int32)
+	}
 	for i := 1; i < len(g.terms); i++ {
 		t := &g.terms[i]
 		if err := k.charge(1 + int(t.count)); err != nil {

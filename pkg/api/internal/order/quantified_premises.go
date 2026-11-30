@@ -16,6 +16,7 @@ type QuantifiedPremises struct {
 	children           []uint32
 	sourceIDs, symbols map[ast.ASTHandle]uint32
 	work, nextPoll     int
+	scratch            projectionScratch
 }
 
 func (g *groundProjection) readInputs(assertions []ast.ASTHandle, ids []uint32) error {

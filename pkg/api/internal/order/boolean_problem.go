@@ -26,6 +26,8 @@ type bitCompiler struct {
 	gates             map[uint64]int32
 	values            []int32
 	firstVariable     []int32
+	// need is emitGates scratch that a borrowed projection reuses.
+	need []uint8
 }
 type bitRoot struct {
 	after int
@@ -384,7 +386,14 @@ func (k *bitCompiler) eval(t *inference, id int32) (int32, error) {
 func (k *bitCompiler) emitGates() bool {
 	// Count the constant, roots and polarity-dependent clauses in this pass.
 	rows := 1 + len(k.roots)
-	need := make([]uint8, k.Vars+1)
+	need := k.need
+	if cap(need) < k.Vars+1 {
+		need = make([]uint8, k.Vars+1)
+	} else {
+		need = need[:k.Vars+1]
+		clear(need)
+	}
+	k.need = need
 	mark := func(x int32) {
 		if x < 0 {
 			need[-x] |= 2

@@ -21,12 +21,120 @@ func (p *QuantifiedPremises) Project(m *ast.ASTManager, assertions []ast.ASTHand
 	if err != nil || !eligible {
 		return nil, err
 	}
-	g := newGroundProjection(m, steps)
+	var g groundProjection
+	if p == nil {
+		g = newGroundProjection(m, steps)
+	} else {
+		g = p.scratch.lend(m, steps)
+	}
 	problem, err := g.problem(assertions, false, p)
+	if p != nil {
+		p.reclaim(&g)
+	}
 	if err == errBitLimit || err == inapplicable {
 		return nil, nil
 	}
 	return problem, err
+}
+
+// projectionScratch keeps goal-local storage between the goals of one batch.
+// A projection borrows it for a single Project call and returns it before the
+// call ends. Only capacity survives: every map is cleared and every slice is
+// truncated or zeroed before its next use. The scratch belongs to one batch
+// of one solver and is never shared between goroutines.
+type projectionScratch struct {
+	sourceIDs, symbols, constants map[ast.ASTHandle]uint32
+	applications                  map[uint64]uint32
+	gates                         map[uint64]int32
+	terms                         []groundApplication
+	arguments                     []uint32
+	global, local, version        []uint32
+	counts                        []uint64
+	values                        []int32
+	need                          []uint8
+	nodes                         []bitGate
+	bitRoots                      []bitRoot
+	bindings, quantifiers, roots  []uint32
+	implications                  []groundImplication
+}
+
+func scratchHandleMap(m map[ast.ASTHandle]uint32) map[ast.ASTHandle]uint32 {
+	if m == nil {
+		return make(map[ast.ASTHandle]uint32)
+	}
+	clear(m)
+	return m
+}
+
+// zeroedUint32s returns n zero words, reusing buf when it is wide enough.
+func zeroedUint32s(buf []uint32, n int) []uint32 {
+	if cap(buf) < n {
+		return make([]uint32, n)
+	}
+	buf = buf[:n]
+	clear(buf)
+	return buf
+}
+
+// lend builds an empty projection over the scratch storage. The scratch gives
+// up every buffer until reclaim, so a projection that moves a buffer to a
+// longer-lived owner cannot leave an alias behind.
+func (s *projectionScratch) lend(m *ast.ASTManager, steps uint32) groundProjection {
+	g := groundProjection{
+		manager:      m,
+		borrowed:     true,
+		input:        []projectionNode{{}},
+		terms:        append(s.terms[:0], groundApplication{}),
+		arguments:    s.arguments[:0],
+		sourceIDs:    scratchHandleMap(s.sourceIDs),
+		symbols:      scratchHandleMap(s.symbols),
+		constants:    scratchHandleMap(s.constants),
+		applications: s.applications,
+		global:       s.global, local: s.local, version: s.version,
+		counts:       s.counts,
+		termLiterals: s.values,
+		bindings:     s.bindings[:0], quantifiers: s.quantifiers[:0], roots: s.roots[:0],
+		implications: s.implications[:0],
+		compiler: bitCompiler{
+			m: m, ceiling: int(min(steps, 500_000)),
+			gates: s.gates, nodes: s.nodes[:0], roots: s.bitRoots[:0], need: s.need,
+		},
+	}
+	if g.applications == nil {
+		g.applications = make(map[uint64]uint32)
+	} else {
+		clear(g.applications)
+	}
+	if g.compiler.gates != nil {
+		clear(g.compiler.gates)
+	}
+	*s = projectionScratch{}
+	return g
+}
+
+// reclaim takes the projection's storage back once its Boolean problem has
+// been copied out. The parsed premises also keep any capacity that the goal
+// added behind their prefix, so the next goal appends without copying them.
+func (p *QuantifiedPremises) reclaim(g *groundProjection) {
+	if g.parsedPremises == p && len(g.input) >= len(p.input) && len(g.children) >= len(p.children) {
+		p.input, p.children = g.input[:len(p.input)], g.children[:len(p.children)]
+	}
+	p.scratch = projectionScratch{
+		sourceIDs: g.sourceIDs, symbols: g.symbols, constants: g.constants,
+		applications: g.applications,
+		gates:        g.compiler.gates,
+		terms:        g.terms,
+		arguments:    g.arguments,
+		global:       g.global, local: g.local, version: g.version,
+		counts:   g.counts,
+		values:   g.termLiterals,
+		need:     g.compiler.need,
+		nodes:    g.compiler.nodes,
+		bitRoots: g.compiler.roots,
+		bindings: g.bindings, quantifiers: g.quantifiers, roots: g.roots,
+		implications: g.implications,
+	}
+	*g = groundProjection{}
 }
 
 func newGroundProjection(m *ast.ASTManager, steps uint32) groundProjection {
@@ -94,8 +202,12 @@ func projectGoalShape(m *ast.ASTManager, goal ast.ASTHandle) (bool, error) {
 }
 
 type groundProjection struct {
-	parsedPremises     *QuantifiedPremises
-	sharedPremises     bool
+	parsedPremises *QuantifiedPremises
+	sharedPremises bool
+	// A borrowed projection reuses the buffers it was lent, including the
+	// zeroed tables below, in place of fresh allocations.
+	borrowed           bool
+	counts             []uint64
 	termLiterals       []int32
 	manager            *ast.ASTManager
 	compiler           bitCompiler
@@ -164,14 +276,14 @@ func (g *groundProjection) problem(assertions []ast.ASTHandle, seedGoal bool, pr
 	// Cap the initial reservation for small budgets and wide inputs. The
 	// index built for sibling goals grows on demand and outlives this call.
 	n := min(len(g.input), g.compiler.ceiling-g.compiler.work+1, 2048)
-	if !seedGoal && n >= 16 {
+	if !seedGoal && n >= 16 && !g.borrowed {
 		g.terms = make([]groundApplication, 1, n)
 		g.applications = make(map[uint64]uint32, n)
 		g.arguments = make([]uint32, 0, min(len(g.children), 2*n))
 	}
-	g.global = make([]uint32, len(g.input))
-	g.local = make([]uint32, len(g.input))
-	g.version = make([]uint32, len(g.input))
+	g.global = zeroedUint32s(g.global, len(g.input))
+	g.local = zeroedUint32s(g.local, len(g.input))
+	g.version = zeroedUint32s(g.version, len(g.input))
 	for _, id := range inputs {
 		term, err := g.ground(id, 0)
 		if err != nil {
@@ -193,7 +305,16 @@ func (g *groundProjection) problem(assertions []ast.ASTHandle, seedGoal bool, pr
 // Count occurrences in the unfolded assertions with one reverse pass over
 // the shared DAG. The first most frequent constant of each sort wins ties.
 func (g *groundProjection) chooseConstants(inputs []uint32) error {
-	count := make([]uint64, len(g.input))
+	count := g.counts
+	if cap(count) < len(g.input) {
+		count = make([]uint64, len(g.input))
+	} else {
+		count = count[:len(g.input)]
+		clear(count)
+	}
+	if g.borrowed {
+		g.counts = count
+	}
 	for _, id := range inputs {
 		count[id]++
 	}
