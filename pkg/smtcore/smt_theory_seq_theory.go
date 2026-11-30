@@ -11,6 +11,7 @@ import (
 	"github.com/glycerine/g3/pkg/ast"
 	"github.com/glycerine/g3/pkg/ast/rewriter"
 	protomodel "github.com/glycerine/g3/pkg/smtcore/proto_model"
+	"github.com/glycerine/g3/pkg/util/diagnostic"
 	"github.com/glycerine/g3/pkg/util/lbool"
 	"github.com/glycerine/g3/pkg/util/statistics"
 )
@@ -85,18 +86,39 @@ func (t *SMTTheorySeq) Initialize(state *SMTInternalizerState) (result error) {
 // Setup runs the rest of theory_seq::init: m_mk_aut.set_solver(alloc(
 // seq_expr_solver, m, get_fparams())). The source registers theory_seq, and
 // so builds this kernel, when the context is set up for its first check or
-// push; g3 installs the theory when the solver is created, so the kernel is
-// built here, at the setup boundary, instead. Standalone fixtures without
-// SMT parameters have no nested solver.
+// push; g3 installs the theory when the solver is created. Only the first
+// regular expression that needs an automaton reads the solver, and building
+// its kernel creates no AST node, so an ordinary run builds it on that first
+// use. Most solvers never see a regular expression and never pay for a
+// second kernel. Diagnostic and allocation-limited runs keep the source
+// construction point. Standalone fixtures without SMT parameters have no
+// nested solver.
 func (t *SMTTheorySeq) Setup() error {
 	if t.exprSolver != nil || t.setupSkipped || t.state == nil || t.state.smtParams == nil {
 		return nil
 	}
+	if t.exprSolverAtSetup() {
+		return t.buildExprSolver()
+	}
+	t.exprSolverDeferred = true
+	return nil
+}
+
+// exprSolverAtSetup reports whether this run must reproduce the source's
+// allocation order, as smtSetup does for its static feature summaries.
+func (t *SMTTheorySeq) exprSolverAtSetup() bool {
+	m := t.m
+	return ast.ASTSourceDebug || diagnostic.VerboseProgress || m.TraceStream != nil ||
+		m.Budget().InjectionArmed() || m.NumeralService().RuntimeOwner().AllocationLimited() ||
+		m.ResourceLimit().CancelFlag()
+}
+
+func (t *SMTTheorySeq) buildExprSolver() error {
 	solver, err := newSMTStringExpressionSolver(t.m, t.state.smtParams)
 	if err != nil {
 		return err
 	}
-	t.exprSolver = solver
+	t.exprSolver, t.exprSolverDeferred = solver, false
 	return nil
 }
 

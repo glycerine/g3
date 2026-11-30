@@ -65,8 +65,12 @@ func (t *SMTTheorySeq) propagateInRe(n ast.ASTHandle, isTrue bool) {
 	}
 }
 
-// seqExprSolver returns the theory's seq_expr_solver, created by init.
+// seqExprSolver returns the theory's seq_expr_solver. Setup either created
+// it or deferred its kernel to this first use.
 func (t *SMTTheorySeq) seqExprSolver() rewriter.SequenceExpressionSolver {
+	if t.exprSolver == nil && t.exprSolverDeferred && !t.setupSkipped {
+		t.chk(t.buildExprSolver())
+	}
 	if t.exprSolver == nil {
 		return nil
 	}
