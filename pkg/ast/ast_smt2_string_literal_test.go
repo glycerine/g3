@@ -118,6 +118,15 @@ func TestASTSequenceStringValueClassification(t *testing.T) {
 	astTestMust(t, err)
 	falseUnit, err := m.MkSequenceUnit(falsity)
 	astTestMust(t, err)
+	p, err := m.MkConst(astTestSymbol(t, m, "p"), boolSort)
+	astTestMust(t, err)
+	unitP, err := m.MkSequenceUnit(p)
+	astTestMust(t, err)
+	distinct, err := m.AreDistinct(unitP, truthUnit)
+	astTestMust(t, err)
+	if distinct {
+		t.Fatal("unit(p) can equal unit(true) when p is true")
+	}
 	unitsDistinct, err := m.AreDistinct(truthUnit, falseUnit)
 	astTestMust(t, err)
 	emptyUnitDistinct, err := m.AreDistinct(genericEmpty, truthUnit)

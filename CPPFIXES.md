@@ -11,3 +11,7 @@ A 32-bit addition wrapped when extracting from position 1 with length 4294967295
 ## Literal overlaps in sequence containment
 
 The leading-fragment test compared two suffixes. It discarded `"a"` from `(str.contains (str.++ "a" x) "ab")`, losing the match when `x = "b"`. Both ends also discarded fragments that contained an entire literal from a multipart needle. Trimming now checks for a complete occurrence and compares the suffix on one side of the boundary with the prefix on the other. The shared solver regression is `seq_contains_literal_overlap.smt2`.
+
+## Distinctness of singleton sequences
+
+Two singleton sequences are provably distinct when their elements are provably distinct. The sequence plugin used the identities of the enclosing terms, so even `(seq.unit a)` and `(seq.unit true)` were considered distinct for a Boolean variable `a`. The plugin now asks the AST manager about the elements. The shared regression `seq_contains_symbolic_unit.smt2` checks the satisfying assignment `a = true`.

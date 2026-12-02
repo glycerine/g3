@@ -68,7 +68,15 @@ func (m *ASTManager) sequenceDistinct(fid FamilyID, a, b astNodeRef) (bool, erro
 		return true, nil
 	}
 	if ak == ASTSequenceOpUnit && bk == ASTSequenceOpUnit {
-		return true, nil
+		left, err := m.appArg(m.appAt(a.slot), 0)
+		if err != nil {
+			return false, err
+		}
+		right, err := m.appArg(m.appAt(b.slot), 0)
+		if err != nil {
+			return false, err
+		}
+		return m.areDistinctLocked(m.external(left), m.external(right))
 	}
 	return ak == ASTSequenceOpEmpty && bk == ASTSequenceOpUnit || ak == ASTSequenceOpUnit && bk == ASTSequenceOpEmpty, nil
 }
