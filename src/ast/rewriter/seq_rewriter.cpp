@@ -1136,10 +1136,15 @@ br_status seq_rewriter::mk_str_stoi(expr* a, expr_ref& result) {
     }
     expr* b;
     if (m_util.str.is_itos(a, b)) {
-        result = m().mk_ite(m_autil.mk_ge(b, m_autil.mk_int(0)), b, m_autil.mk_int(-1));
+        result = int_string_key(b);
         return BR_DONE;
     }
     return BR_FAILED;
+}
+
+// Integer code for the string produced by int.to.str, with -1 for "".
+expr* seq_rewriter::int_string_key(expr* n) {
+    return m().mk_ite(m_autil.mk_ge(n, m_autil.mk_int(0)), n, m_autil.mk_int(-1));
 }
 
 void seq_rewriter::add_next(u_map<expr*>& next, expr_ref_vector& trail, unsigned idx, expr* cond) {
@@ -1961,19 +1966,21 @@ bool seq_rewriter::solve_itos(unsigned szl, expr* const* ls, unsigned szr, expr*
     is_sat = true;
     if (szl == 1 && m_util.str.is_itos(ls[0], l)) {
         if (szr == 1 && m_util.str.is_itos(rs[0], r)) {
-            lhs.push_back(l);
-            rhs.push_back(r);
+            lhs.push_back(int_string_key(l));
+            rhs.push_back(int_string_key(r));
             return true;
         }
         zstring s;
-        if (is_string(szr, rs, s)) {
-            std::string s1 = s.encode();
-            rational r(s1.c_str());
-            if (s1 == r.to_string()) {
-                lhs.push_back(l);
-                rhs.push_back(m_autil.mk_numeral(r, true));
+        if (is_string(szr, rs, s) && !s.empty()) {
+            std::string digits = s.encode();
+            if ((s.length() > 1 && s[0] == '0') ||
+                digits.find_first_not_of("0123456789") != std::string::npos) {
+                is_sat = false;
                 return true;
             }
+            lhs.push_back(l);
+            rhs.push_back(m_autil.mk_numeral(rational(digits.c_str()), true));
+            return true;
         }
     }
 

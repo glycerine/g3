@@ -768,6 +768,22 @@ func (r *SequenceRewriter) isStringN(es []ast.ASTHandle) (string, bool, error) {
 	return string(out), true, nil
 }
 
+func (r *SequenceRewriter) pushIntStringKey(v *[]ast.ASTHandle, integer ast.ASTHandle) (err error) {
+	key, err := r.manager.NewRef(ast.ASTHandle{})
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, r.manager.DelRef(&key)) }()
+	if err := r.setIntStringKey(integer, key); err != nil {
+		return err
+	}
+	h, err := r.manager.RefGet(key)
+	if err != nil {
+		return err
+	}
+	return r.vPush(v, h)
+}
+
 func (r *SequenceRewriter) solveItos(ls, rs []ast.ASTHandle, lhs, rhs *[]ast.ASTHandle, isSat *bool) (bool, error) {
 	*isSat = true
 	if len(ls) == 1 {
@@ -782,47 +798,41 @@ func (r *SequenceRewriter) solveItos(ls, rs []ast.ASTHandle, lhs, rhs *[]ast.AST
 					return false, err
 				}
 				if ok2 {
-					if err := r.vPush(lhs, l); err != nil {
+					if err := r.pushIntStringKey(lhs, l); err != nil {
 						return false, err
 					}
-					if err := r.vPush(rhs, rr); err != nil {
-						return false, err
-					}
-					return true, nil
+					return true, r.pushIntStringKey(rhs, rr)
 				}
 			}
 			s, ok3, err := r.isStringN(rs)
 			if err != nil {
 				return false, err
 			}
-			if ok3 {
-				// rational r(s1.c_str()); if (s1 == r.to_string())
-				q := r.manager.NumeralService().Manager
-				v := unumeral.NewRational()
-				same := false
-				if q.SetString(&v, s) == nil && v.IsInt() {
-					text, err := q.String(&v)
-					if err != nil {
-						return false, errors.Join(err, q.Del(&v))
-					}
-					same = text == s
+			if ok3 && len(s) != 0 {
+				if s[0] == '0' && len(s) > 1 {
+					*isSat = false
+					return true, nil
 				}
+				for i := 0; i < len(s); i++ {
+					if s[i] < '0' || s[i] > '9' {
+						*isSat = false
+						return true, nil
+					}
+				}
+				q := r.numerals()
+				v := unumeral.NewRational()
+				err := q.SetString(&v, s)
 				var n ast.ASTHandle
-				if same {
-					n, err = r.manager.ArithmeticNumeralFromRational(&v, true)
+				if err == nil {
+					n, err = r.makeInteger(&v)
 				}
 				if err = errors.Join(err, q.Del(&v)); err != nil {
 					return false, err
 				}
-				if same {
-					if err := r.vPush(lhs, l); err != nil {
-						return false, err
-					}
-					if err := r.vPush(rhs, n); err != nil {
-						return false, err
-					}
-					return true, nil
+				if err := r.vPush(lhs, l); err != nil {
+					return false, err
 				}
+				return true, r.vPush(rhs, n)
 			}
 		}
 	}

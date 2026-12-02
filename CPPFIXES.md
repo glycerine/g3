@@ -19,3 +19,7 @@ Two singleton sequences are provably distinct when their elements are provably d
 ## Containment across sequence segments
 
 The rewriter treated a failed subsequence search over AST handles as a failed substring search over constant strings. It now compares the decoded strings, including matches across literal boundaries. It also checks every segment before expanding containment into element equalities. Checking only the last segment made a singleton appear unable to contain a symbolic needle assigned the empty sequence. The shared solver regression is `seq_contains_variable_width.smt2`.
+
+## Equality of integer-to-string conversions
+
+All negative integers convert to the empty string. Equating their integer arguments directly made two distinct negative integers a contradiction. Both rewriters now compare the integer arguments after mapping negatives to the same sentinel used by the string-to-integer round trip. A nonempty literal must be a canonical unsigned decimal to equal a conversion. The shared solver regression `seq_itos_equality.smt2` checks negative pairs, mixed signs, the empty string and the impossible output `"-1"`.

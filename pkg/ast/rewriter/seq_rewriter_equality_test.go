@@ -178,6 +178,16 @@ func TestSequenceRewriterEqualityArithmeticLengthAndSubsequence(t *testing.T) {
 		t.Fatalf("int.to.str equality: status=%d left=%v text=%q integer=%v matched=%v", status, left, text, integer, matched)
 	}
 
+	for _, literal := range []string{"-1", "01", "5/2", "word"} {
+		status, err := rw.RewriteEquality(conversion, pin(m.MkString(literal)), out)
+		astTestMust(t, err)
+		h, err := m.RefGet(out)
+		astTestMust(t, err)
+		if status != RewriteDone || !m.IsFalse(h) {
+			t.Errorf("int.to.str(n) cannot equal %q, got status %d", literal, status)
+		}
+	}
+
 	stringSort, err := m.GetSort(pin(m.MkString("sort witness")))
 	astTestMust(t, err)
 	constant := func(name string) ast.ASTHandle {

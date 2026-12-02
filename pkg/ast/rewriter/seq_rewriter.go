@@ -782,6 +782,14 @@ func (r *SequenceRewriter) RewriteStringToInt(a ast.ASTHandle, out ast.ASTRef) (
 	if err != nil || !matched {
 		return RewriteFailed, err
 	}
+	if err := r.setIntStringKey(integer, out); err != nil {
+		return RewriteFailed, err
+	}
+	return RewriteDone, nil
+}
+
+// setIntStringKey maps every negative integer to -1, the code for the empty string.
+func (r *SequenceRewriter) setIntStringKey(integer ast.ASTHandle, out ast.ASTRef) (err error) {
 	refs := make([]ast.ASTRef, 0, 3)
 	defer func() {
 		for i := len(refs) - 1; i >= 0; i-- {
@@ -792,43 +800,40 @@ func (r *SequenceRewriter) RewriteStringToInt(a ast.ASTHandle, out ast.ASTRef) (
 	// arguments right to left, so -1 is created before 0.
 	minusOne, err := r.makeSmallInteger(-1)
 	if err != nil {
-		return RewriteFailed, err
+		return err
 	}
 	minusOneRef, err := r.manager.NewRef(minusOne)
 	if err != nil {
-		return RewriteFailed, err
+		return err
 	}
 	refs = append(refs, minusOneRef)
 	zero, err := r.makeSmallInteger(0)
 	if err != nil {
-		return RewriteFailed, err
+		return err
 	}
 	zeroRef, err := r.manager.NewRef(zero)
 	if err != nil {
-		return RewriteFailed, err
+		return err
 	}
 	refs = append(refs, zeroRef)
 	family, err := r.manager.ArithmeticFamilyID()
 	if err != nil {
-		return RewriteFailed, err
+		return err
 	}
 	ge, err := r.manager.MkFamilyApp(family, 3, nil, []ast.ASTHandle{integer, zero})
 	if err != nil {
-		return RewriteFailed, err
+		return err
 	}
 	geRef, err := r.manager.NewRef(ge)
 	if err != nil {
-		return RewriteFailed, err
+		return err
 	}
 	refs = append(refs, geRef)
 	result, err := r.manager.MkIte(ge, integer, minusOne)
 	if err != nil {
-		return RewriteFailed, err
+		return err
 	}
-	if err = r.manager.SetRef(out, result); err != nil {
-		return RewriteFailed, err
-	}
-	return RewriteDone, nil
+	return r.manager.SetRef(out, result)
 }
 
 func (r *SequenceRewriter) sequenceOperation(h ast.ASTHandle, kind int32) (bool, error) {
