@@ -516,6 +516,16 @@ func TestSequenceRewriterConstantLengthExtractAtAndIndex(t *testing.T) {
 	status, err = rw.RewriteExtract(base, num("1"), num("20"), out)
 	astTestMust(t, err)
 	readString("baba", status)
+	t.Run("length crossing uint32 boundary", func(t *testing.T) {
+		status, err := rw.RewriteExtract(base, num("1"), num("4294967295"), out)
+		astTestMust(t, err)
+		result, err := m.RefGet(out)
+		astTestMust(t, err)
+		want := str("baba")
+		if status != RewriteDone || result != want {
+			t.Fatalf("expected full suffix for length 4294967295, got %v (status %v)", result, status)
+		}
+	})
 	status, err = rw.RewriteExtract(base, num("-1"), num("2"), out)
 	astTestMust(t, err)
 	readString("", status)
@@ -593,6 +603,17 @@ func TestSequenceRewriterConstantLengthExtractAtAndIndex(t *testing.T) {
 	if status != RewriteDone || len(parts) != 2 || parts[0] != units[1] || parts[1] != units[2] {
 		t.Fatalf("unit extraction: status=%d parts=%v", status, parts)
 	}
+	t.Run("extract after last unit", func(t *testing.T) {
+		status, err := rw.RewriteExtract(unitSequence, num("3"), num("1"), out)
+		astTestMust(t, err)
+		h, err := m.RefGet(out)
+		astTestMust(t, err)
+		empty, err := m.IsSequenceEmpty(h)
+		astTestMust(t, err)
+		if status != RewriteDone || !empty {
+			t.Fatalf("expected empty sequence at end, got %v (status %v)", h, status)
+		}
+	})
 	status, err = rw.RewriteAt(unitSequence, num("1"), out)
 	astTestMust(t, err)
 	result, err = m.RefGet(out)

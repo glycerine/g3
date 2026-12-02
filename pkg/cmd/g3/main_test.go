@@ -1814,7 +1814,7 @@ var scriptResults = map[string]string{
 	"generic_string_auto_free_models.smt2":         "sat\n(((= s \"\") false))\nsat\n(((str.len s) 3))\nunsat\nsat\n((s \"abc\"))\nsat\n(((= s \"\") false))\n",
 	"generic_auto_nonstring_sequence.smt2":         "sat\n(((= x (seq.unit 7)) true))\nunsat\nsat\n(((seq.len x) 1))\n",
 	"seq_prefix_substr_variable_length.smt2":       "sat\n(:reason-unknown \"unknown\")\nsat\nsat\n",
-	"seq_extract_constant_position_bounds.smt2":    "\"\"\n\"\"\n\"\"\n(str.substr \"abc\" 1 x)\n(str.substr \"abc\" 1 5000000000)\n\"\"\n\"bc\"\n\"b\"\n(seq.unit c)\n(seq.extract (seq.++ (seq.unit c) s) 1 1)\n(error \"simplifier failed: Invalid function application. At least one argument expected\")\n(seq.extract (seq.unit c) 5 1)\n",
+	"seq_extract_constant_position_bounds.smt2":    "\"\"\n\"\"\n\"\"\n(str.substr \"abc\" 1 x)\n(str.substr \"abc\" 1 5000000000)\n\"bc\"\n\"bc\"\n\"b\"\n(seq.unit c)\n(seq.extract (seq.++ (seq.unit c) s) 1 1)\n(as seq.empty (Seq Int))\n",
 	"seq_contains_extract_past_end.smt2":           "sat\nsat\n(((str.prefixof \"a\" t) true))\n",
 	"seq_negative_symbolic_mixed.smt2":             "sat\n",
 	"seq_binary_eq_negative_length_offset.smt2":    "sat\n",

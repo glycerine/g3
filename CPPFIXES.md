@@ -3,3 +3,7 @@
 ## String replacement on an empty input
 
 The sequence rewriter folded `(str.replace "" p "x")` to `""` for a symbolic pattern. With `p = ""`, replacement at the first empty match gives `"x"`, and the old fold could make a satisfiable assertion unsatisfiable. The rewriter now requires a known literal pattern for the empty-input shortcut. The native regression is `z3_4_7_1_replace_empty_base`.
+
+## Sequence extraction at the boundaries
+
+A 32-bit addition wrapped when extracting from position 1 with length 4294967295. Both the fork and the port returned an empty string for `(str.substr "abc" 1 4294967295)`. They now clamp the count to the remaining suffix before adding the offset. Extraction at or past the end of a sequence of units also produced a zero-argument concatenation and raised an exception. Both rewriters now construct the empty sequence of the input sort. The shared command-line vector is `seq_extract_constant_position_bounds.smt2`.

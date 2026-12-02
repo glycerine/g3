@@ -10,7 +10,6 @@ import (
 
 	"github.com/glycerine/g3/pkg/ast"
 	unumeral "github.com/glycerine/g3/pkg/util/numeral"
-	"github.com/glycerine/g3/pkg/util/z3exception"
 )
 
 // SequenceRewriter borrows its AST manager and implements the retained theory
@@ -562,18 +561,9 @@ func (r *SequenceRewriter) RewriteExtract(a, position, length ast.ASTHandle, out
 		return RewriteFailed, nil
 	}
 	if constant {
-		// The source adds the unsigned positions with 32-bit wraparound and
-		// hands zstring::extract an int length.
-		n := int64(len(text))
-		offset, last := int64(start), n
-		if start+count < uint32(n) {
-			last = min(offset+int64(int32(count)), n)
-		}
-		piece := ""
-		if offset < last {
-			piece = text[offset:last]
-		}
-		result, err := r.manager.MkString(piece)
+		offset := int(start) // start < len(text)
+		size := min(uint64(count), uint64(len(text)-offset))
+		result, err := r.manager.MkString(text[offset : offset+int(size)])
 		if err != nil {
 			return RewriteFailed, err
 		}
@@ -598,10 +588,6 @@ func (r *SequenceRewriter) RewriteExtract(a, position, length ast.ASTHandle, out
 		} else {
 			start--
 		}
-	}
-	if len(parts) == 0 {
-		// mk_concat(bs) of no units: seq_decl_plugin::mk_assoc_fun raises.
-		return RewriteFailed, ast.ASTException{DefaultException: z3exception.NewDefaultException("Invalid function application. At least one argument expected")}
 	}
 	return r.assignSequenceParts(parts, a, out)
 }

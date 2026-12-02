@@ -272,11 +272,11 @@ int zstring::indexof(zstring const& other, int offset) const {
     return -1;
 }
 
-zstring zstring::extract(int offset, int len) const {
+zstring zstring::extract(unsigned offset, unsigned len) const {
     zstring result(m_encoding);
-    SASSERT(0 <= offset && 0 <= len);
-    int last = std::min(offset+len, static_cast<int>(length()));
-    for (int i = offset; i < last; ++i) {
+    if (offset >= length()) return result;
+    unsigned last = offset + std::min(len, length() - offset);
+    for (unsigned i = offset; i < last; ++i) {
         result.m_buffer.push_back(m_buffer[i]);
     }
     return result;

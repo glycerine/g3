@@ -582,14 +582,7 @@ br_status seq_rewriter::mk_seq_extract(expr* a, expr* b, expr* c, expr_ref& resu
     constantLen &= len.is_unsigned();
 
     if (constantBase && constantPos && constantLen) {
-        if (pos.get_unsigned() + len.get_unsigned() >= s.length()) {
-            // case 2: pos+len goes past the end of the string
-            unsigned _len = s.length() - pos.get_unsigned() + 1;
-            result = m_util.str.mk_string(s.extract(pos.get_unsigned(), _len));
-        } else {
-            // case 3: pos+len still within string
-            result = m_util.str.mk_string(s.extract(pos.get_unsigned(), len.get_unsigned()));
-        }
+        result = m_util.str.mk_string(s.extract(pos.get_unsigned(), len.get_unsigned()));
         return BR_DONE;
     }
 
@@ -613,7 +606,7 @@ br_status seq_rewriter::mk_seq_extract(expr* a, expr* b, expr* c, expr_ref& resu
                 return BR_FAILED;
             }
         }
-        result = m_util.str.mk_concat(bs);
+        result = bs.empty() ? m_util.str.mk_empty(m().get_sort(a)) : m_util.str.mk_concat(bs);
         return BR_DONE;
     }
 
