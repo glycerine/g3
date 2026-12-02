@@ -353,6 +353,9 @@ func sequenceUnionAutomaton(left, right *sequenceAutomaton) *sequenceAutomaton {
 
 // sequenceOptionalAutomaton is mk_opt.
 func sequenceOptionalAutomaton(a *sequenceAutomaton) *sequenceAutomaton {
+	if a.finals[a.initial] {
+		return a.clone()
+	}
 	var moves []sequenceAutomatonMove
 	offset := 0
 	initial := a.initial
@@ -361,12 +364,9 @@ func sequenceOptionalAutomaton(a *sequenceAutomaton) *sequenceAutomaton {
 		initial = 0
 		moves = append(moves, sequenceAutomatonMove{source: 0, destination: a.initial + offset})
 	}
-	if a.isEmpty() {
-		return a.clone()
-	}
-	moves = append(moves, sequenceAutomatonMove{source: initial, destination: a.finalStates[0] + offset})
 	moves = a.appendMoves(offset, moves)
-	return sequenceAutomatonOf(initial, a.appendFinal(offset, nil), moves)
+	final := a.appendFinal(offset, nil)
+	return sequenceAutomatonOf(initial, append(final, initial), moves)
 }
 
 // sequenceConcatAutomaton is mk_concat. Its is_epsilon shortcuts test

@@ -206,6 +206,7 @@ public:
     }
 
     static automaton* mk_opt(automaton const& a) {       
+        if (a.is_final_state(a.init())) return a.clone();
         M& m = a.m;
         moves mvs;
         unsigned_vector final;
@@ -216,13 +217,9 @@ public:
             init = 0;
             mvs.push_back(move(m, 0, a.init() + offset));
         }
-        if (a.is_empty()) {
-            return a.clone();
-        }
-
-        mvs.push_back(move(m, init, a.final_state() + offset));
         append_moves(offset, a, mvs);
         append_final(offset, a, final);
+        final.push_back(init);
         return alloc(automaton, m, init, final, mvs);        
     }
 

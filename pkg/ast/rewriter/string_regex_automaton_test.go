@@ -265,3 +265,38 @@ func TestStringRegexAutomatonCompressedLikeRe2Automaton(t *testing.T) {
 		t.Fatal("string regex automaton not compressed", g1.NumStates(), g2.NumStates(), len(g1.Moves()), len(g2.Moves()))
 	}
 }
+
+func TestStringRegexOptionalLanguage(t *testing.T) {
+	m, rw := theoryRewriterFixture(t)
+	_, err := m.RegisterBitVectorPlugin()
+	astTestMust(t, err)
+	pin := func(value ast.ASTHandle, err error) ast.ASTHandle {
+		astTestMust(t, err)
+		astTestPin(t, m, value)
+		return value
+	}
+	literal := func(s string) ast.ASTHandle { return pin(m.MkSequenceToRegex(pin(m.MkString(s)))) }
+	a, b := literal("a"), literal("b")
+	sort, err := m.GetSort(a)
+	astTestMust(t, err)
+	for _, tc := range []struct {
+		name     string
+		body     ast.ASTHandle
+		accepted map[string]bool
+	}{
+		{"empty language", pin(m.MkRegexEmpty(sort)), map[string]bool{"": true}},
+		{"accepting cycle", pin(m.MkRegexConcat(a, pin(m.MkRegexStar(b)))), map[string]bool{"": true, "a": true, "ab": true, "abb": true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			regex := pin(m.MkRegexOption(tc.body))
+			owner, err := NewSeqAutomaton(m, regex, nil)
+			astTestMust(t, err)
+			defer func() { astTestMust(t, owner.Close()) }()
+			for _, word := range []string{"", "a", "b", "ab", "bb", "abb", "ba"} {
+				if got := stringAutomatonAcceptsWord(t, m, rw, owner, word); got != tc.accepted[word] {
+					t.Errorf("membership of %q = %t, want %t", word, got, tc.accepted[word])
+				}
+			}
+		})
+	}
+}

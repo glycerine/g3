@@ -421,6 +421,7 @@ Abstract:
 #include "muz/rel/tbv.h"
 #include "util/mpq.h"
 #include "ast/rewriter/expr_safe_replace.h"
+#include "ast/rewriter/seq_rewriter.h"
 #include "ast/rewriter/th_rewriter.h"
 #include "tactic/sls/sls_engine.h"
 #include "ast/proofs/proof_checker.h"
@@ -4978,4 +4979,20 @@ void tst_z3_4_7_1_replace_empty_base() {
         "(assert (= p \"\"))\n"
         "(assert (= (str.replace \"\" p \"x\") \"x\"))\n"
         "(check-sat)\n", "sat\n");
+}
+
+void tst_z3_4_7_1_optional_empty_language() {
+    ast_manager m;
+    reg_decl_plugins(m);
+    seq_util u(m);
+    expr_ref literal(u.re.mk_to_re(u.str.mk_string(symbol("a"))), m);
+    expr_ref optional(u.re.mk_opt(u.re.mk_empty(m.get_sort(literal))), m);
+    re2automaton convert(m);
+    scoped_ptr<eautomaton> aut(convert(optional));
+    ENSURE(aut);
+    unsigned_vector closure;
+    aut->get_epsilon_closure(aut->init(), closure);
+    bool accepts_empty = false;
+    for (unsigned state : closure) accepts_empty |= aut->is_final_state(state);
+    ENSURE(accepts_empty);
 }

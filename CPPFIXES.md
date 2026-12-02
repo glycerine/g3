@@ -23,3 +23,7 @@ The rewriter treated a failed subsequence search over AST handles as a failed su
 ## Equality of integer-to-string conversions
 
 All negative integers convert to the empty string. Equating their integer arguments directly made two distinct negative integers a contradiction. Both rewriters now compare the integer arguments after mapping negatives to the same sentinel used by the string-to-integer round trip. A nonempty literal must be a canonical unsigned decimal to equal a conversion. The shared solver regression `seq_itos_equality.smt2` checks negative pairs, mixed signs, the empty string and the impossible output `"-1"`.
+
+## Optional regular expressions
+
+The optional automaton for the empty language rejected the empty word. For other languages, an epsilon transition to an existing final state could also accept words reachable from that state alone. For example, the automaton for `(ab*)?` accepted `b`. Both implementations now make the initial state accepting, introducing a fresh start when incoming transitions could reach it again. The native regression is `z3_4_7_1_optional_empty_language`.
