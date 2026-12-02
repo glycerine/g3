@@ -1816,6 +1816,7 @@ var scriptResults = map[string]string{
 	"seq_prefix_substr_variable_length.smt2":       "sat\n(:reason-unknown \"unknown\")\nsat\nsat\n",
 	"seq_extract_constant_position_bounds.smt2":    "\"\"\n\"\"\n\"\"\n(str.substr \"abc\" 1 x)\n(str.substr \"abc\" 1 5000000000)\n\"bc\"\n\"bc\"\n\"b\"\n(seq.unit c)\n(seq.extract (seq.++ (seq.unit c) s) 1 1)\n(as seq.empty (Seq Int))\n",
 	"seq_contains_symbolic_unit.smt2":              "sat\n",
+	"seq_contains_variable_width.smt2":             "sat\n",
 	"seq_contains_literal_overlap.smt2":            "sat\n",
 	"seq_contains_extract_past_end.smt2":           "sat\nsat\n(((str.prefixof \"a\" t) true))\n",
 	"seq_negative_symbolic_mixed.smt2":             "sat\n",

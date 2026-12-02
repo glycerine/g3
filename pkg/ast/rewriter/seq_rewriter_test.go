@@ -339,6 +339,14 @@ func TestSequenceRewriterContainsConcatReductions(t *testing.T) {
 		t.Fatalf("all-value miss: status=%d result=%v", status, result)
 	}
 
+	status, err = rw.RewriteContains(concat(str("ab"), str("cd")), str("bc"), out)
+	astTestMust(t, err)
+	result, err = m.RefGet(out)
+	astTestMust(t, err)
+	if status != RewriteDone || result != truth {
+		t.Errorf("constant match across segments: status=%d result=%v", status, result)
+	}
+
 	status, err = rw.RewriteContains(concat(x, str("abc")), str("b"), out)
 	astTestMust(t, err)
 	result, err = m.RefGet(out)
@@ -388,6 +396,19 @@ func TestSequenceRewriterContainsConcatReductions(t *testing.T) {
 	unitQ := pin(m.MkSequenceUnit(q))
 	unitR := pin(m.MkSequenceUnit(r))
 	unitS := pin(m.MkSequenceUnit(s))
+	seqSort, err := m.GetSort(unitP)
+	astTestMust(t, err)
+	variable := pin(m.MkConst(astTestSymbol(t, m, "contains-seq"), seqSort))
+	for _, pair := range [][2]ast.ASTHandle{
+		{unitP, variable},                // the needle may be empty
+		{concat(variable, unitP), unitQ}, // the variable may contain unitQ
+	} {
+		status, err := rw.RewriteContains(pair[0], pair[1], out)
+		astTestMust(t, err)
+		if status != RewriteFailed {
+			t.Errorf("expanded containment with a variable-width segment: status=%d", status)
+		}
+	}
 	units := concat(unitP, concat(unitQ, concat(unitR, unitS)))
 	status, err = rw.RewriteContains(units, concat(unitP, unitS), out)
 	astTestMust(t, err)

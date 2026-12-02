@@ -688,9 +688,12 @@ br_status seq_rewriter::mk_seq_contains(expr* a, expr* b, expr_ref& result) {
         result = m().mk_true();
         return BR_DONE;
     }
-    if (all_values) {
-        result = m().mk_false();
-        return BR_DONE;
+    if (all_values && m_util.is_string(m().get_sort(a))) {
+        zstring haystack, needle;
+        if (is_string(as.size(), as.c_ptr(), haystack) && is_string(bs.size(), bs.c_ptr(), needle)) {
+            result = m().mk_bool_val(haystack.contains(needle));
+            return BR_DONE;
+        }
     }
 
     unsigned lenA = 0, lenB = 0;
@@ -740,10 +743,10 @@ br_status seq_rewriter::mk_seq_contains(expr* a, expr* b, expr_ref& result) {
         return BR_DONE;
     }
     bool all_units = true;
-    for (unsigned i = 0; i < bs.size(); ++i) { 
+    for (unsigned i = 0; all_units && i < bs.size(); ++i) {
         all_units = m_util.str.is_unit(bs[i].get());
     }
-    for (unsigned i = 0; i < as.size(); ++i) { 
+    for (unsigned i = 0; all_units && i < as.size(); ++i) {
         all_units = m_util.str.is_unit(as[i].get());
     }
     if (all_units) {

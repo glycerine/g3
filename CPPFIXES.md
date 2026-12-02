@@ -15,3 +15,7 @@ The leading-fragment test compared two suffixes. It discarded `"a"` from `(str.c
 ## Distinctness of singleton sequences
 
 Two singleton sequences are provably distinct when their elements are provably distinct. The sequence plugin used the identities of the enclosing terms, so even `(seq.unit a)` and `(seq.unit true)` were considered distinct for a Boolean variable `a`. The plugin now asks the AST manager about the elements. The shared regression `seq_contains_symbolic_unit.smt2` checks the satisfying assignment `a = true`.
+
+## Containment across sequence segments
+
+The rewriter treated a failed subsequence search over AST handles as a failed substring search over constant strings. It now compares the decoded strings, including matches across literal boundaries. It also checks every segment before expanding containment into element equalities. Checking only the last segment made a singleton appear unable to contain a symbolic needle assigned the empty sequence. The shared solver regression is `seq_contains_variable_width.smt2`.

@@ -1459,7 +1459,29 @@ func (r *SequenceRewriter) RewriteContains(a, b ast.ASTHandle, out ast.ASTRef) (
 		return r.assignBoolean(true, out)
 	}
 	if allValues {
-		return r.assignBoolean(false, out)
+		sort, err := r.manager.GetSort(a)
+		if err != nil {
+			return RewriteFailed, err
+		}
+		stringSort, err := r.manager.IsStringSort(sort)
+		if err != nil {
+			return RewriteFailed, err
+		}
+		if stringSort {
+			base, ok, err := r.isStringN(as)
+			if err != nil {
+				return RewriteFailed, err
+			}
+			if ok {
+				needle, ok, err := r.isStringN(bs)
+				if err != nil {
+					return RewriteFailed, err
+				}
+				if ok {
+					return r.assignBoolean(strings.Contains(base, needle), out)
+				}
+			}
+		}
 	}
 	lengthA, boundedA, err := r.sequenceMinimumLength(as)
 	if err != nil {
@@ -1541,21 +1563,13 @@ func (r *SequenceRewriter) RewriteContains(a, b ast.ASTHandle, out ast.ASTRef) (
 	if extract && extracted == a {
 		return r.assignBoolean(true, out)
 	}
-	allUnits := true
-	for _, part := range bs {
-		allUnits, err = r.manager.IsSequenceUnit(part)
-		if err != nil {
-			return RewriteFailed, err
+	for _, parts := range [][]ast.ASTHandle{bs, as} {
+		for _, part := range parts {
+			unit, err := r.manager.IsSequenceUnit(part)
+			if err != nil || !unit {
+				return RewriteFailed, err
+			}
 		}
-	}
-	for _, part := range as {
-		allUnits, err = r.manager.IsSequenceUnit(part)
-		if err != nil {
-			return RewriteFailed, err
-		}
-	}
-	if !allUnits {
-		return RewriteFailed, nil
 	}
 	if len(as) < len(bs) {
 		return r.assignBoolean(false, out)
