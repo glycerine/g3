@@ -613,6 +613,17 @@ br_status seq_rewriter::mk_seq_extract(expr* a, expr* b, expr* c, expr_ref& resu
     return BR_FAILED;
 }
 
+// Does a nonempty suffix of left match a prefix of right?
+static bool has_boundary_overlap(zstring const& left, zstring const& right) {
+    for (unsigned n = std::min(left.length(), right.length()); n > 0; --n) {
+        unsigned offset = left.length() - n;
+        unsigned i = 0;
+        while (i < n && left[offset + i] == right[i]) ++i;
+        if (i == n) return true;
+    }
+    return false;
+}
+
 bool seq_rewriter::cannot_contain_suffix(expr* a, expr* b) {
     
     if (m_util.str.is_unit(a) && m_util.str.is_unit(b) && m().are_distinct(a, b)) {
@@ -620,12 +631,7 @@ bool seq_rewriter::cannot_contain_suffix(expr* a, expr* b) {
     }
     zstring A, B;
     if (m_util.str.is_string(a, A) && m_util.str.is_string(b, B)) {
-        // some prefix of a is a suffix of b
-        bool found = false;
-        for (unsigned i = 1; !found && i <= A.length(); ++i) {
-            found = A.extract(0, i).suffixof(B);
-        }
-        return !found;
+        return !A.contains(B) && !has_boundary_overlap(B, A);
     }
 
     return false;
@@ -639,12 +645,7 @@ bool seq_rewriter::cannot_contain_prefix(expr* a, expr* b) {
     }
     zstring A, B;
     if (m_util.str.is_string(a, A) && m_util.str.is_string(b, B)) {
-        // some suffix of a is a prefix of b
-        bool found = false;
-        for (unsigned i = 0; !found && i < A.length(); ++i) {
-            found = A.extract(i, A.length()-i).suffixof(B);
-        }
-        return !found;
+        return !A.contains(B) && !has_boundary_overlap(A, B);
     }
 
     return false;

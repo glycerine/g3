@@ -1,6 +1,7 @@
 package rewriter
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/glycerine/g3/pkg/ast"
@@ -401,6 +402,44 @@ func TestSequenceRewriterContainsConcatReductions(t *testing.T) {
 	astTestMust(t, err)
 	if status != RewriteDone || result != falsehood {
 		t.Fatalf("minimum length: status=%d result=%v", status, result)
+	}
+}
+
+// Complete a haystack fragment on either side with fewer characters than
+// the needle. Any match must touch the fragment, so trimming it is unsound.
+func TestSequenceContainsLiteralOverlap(t *testing.T) {
+	m := astTestManager(t)
+	rw, err := NewSequenceRewriter(m)
+	astTestMust(t, err)
+	words := []string{""}
+	for i := 0; len(words[i]) < 3; i++ {
+		words = append(words, words[i]+"a", words[i]+"b")
+	}
+	literals := make(map[string]ast.ASTHandle)
+	for _, word := range words {
+		h, err := m.MkString(word)
+		astTestMust(t, err)
+		astTestPin(t, m, h)
+		literals[word] = h
+	}
+	for _, base := range words[1:] {
+		for _, needle := range words[1:] {
+			trimLeft, err := rw.cannotContainPrefix(literals[base], literals[needle])
+			astTestMust(t, err)
+			trimRight, err := rw.cannotContainSuffix(literals[base], literals[needle])
+			astTestMust(t, err)
+			for _, rest := range words {
+				if len(rest) >= len(needle) {
+					continue
+				}
+				if trimLeft && strings.Contains(base+rest, needle) {
+					t.Fatalf("discarded prefix %q of %q containing %q", base, base+rest, needle)
+				}
+				if trimRight && strings.Contains(rest+base, needle) {
+					t.Fatalf("discarded suffix %q of %q containing %q", base, rest+base, needle)
+				}
+			}
+		}
 	}
 }
 

@@ -1321,6 +1321,16 @@ func (r *SequenceRewriter) sequenceMinimumLength(parts []ast.ASTHandle) (length 
 	return length, bounded, nil
 }
 
+// hasBoundaryOverlap reports whether a nonempty suffix of left matches a prefix of right.
+func hasBoundaryOverlap(left, right string) bool {
+	for n := min(len(left), len(right)); n > 0; n-- {
+		if left[len(left)-n:] == right[:n] {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *SequenceRewriter) cannotContainPrefix(a, b ast.ASTHandle) (bool, error) {
 	unitA, err := r.manager.IsSequenceUnit(a)
 	if err != nil {
@@ -1344,12 +1354,7 @@ func (r *SequenceRewriter) cannotContainPrefix(a, b ast.ASTHandle) (bool, error)
 	if err != nil || !leftString || !rightString {
 		return false, err
 	}
-	for i := 0; i < len(left); i++ {
-		if strings.HasSuffix(right, left[i:]) {
-			return false, nil
-		}
-	}
-	return true, nil
+	return !strings.Contains(left, right) && !hasBoundaryOverlap(left, right), nil
 }
 
 func (r *SequenceRewriter) cannotContainSuffix(a, b ast.ASTHandle) (bool, error) {
@@ -1375,12 +1380,7 @@ func (r *SequenceRewriter) cannotContainSuffix(a, b ast.ASTHandle) (bool, error)
 	if err != nil || !leftString || !rightString {
 		return false, err
 	}
-	for i := 1; i <= len(left); i++ {
-		if strings.HasSuffix(right, left[:i]) {
-			return false, nil
-		}
-	}
-	return true, nil
+	return !strings.Contains(left, right) && !hasBoundaryOverlap(right, left), nil
 }
 
 func (r *SequenceRewriter) assignSequenceEmptyEquality(value ast.ASTHandle, status RewriteStatus, out ast.ASTRef) (resultStatus RewriteStatus, err error) {

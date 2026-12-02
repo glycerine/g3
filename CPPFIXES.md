@@ -7,3 +7,7 @@ The sequence rewriter folded `(str.replace "" p "x")` to `""` for a symbolic pat
 ## Sequence extraction at the boundaries
 
 A 32-bit addition wrapped when extracting from position 1 with length 4294967295. Both the fork and the port returned an empty string for `(str.substr "abc" 1 4294967295)`. They now clamp the count to the remaining suffix before adding the offset. Extraction at or past the end of a sequence of units also produced a zero-argument concatenation and raised an exception. Both rewriters now construct the empty sequence of the input sort. The shared command-line vector is `seq_extract_constant_position_bounds.smt2`.
+
+## Literal overlaps in sequence containment
+
+The leading-fragment test compared two suffixes. It discarded `"a"` from `(str.contains (str.++ "a" x) "ab")`, losing the match when `x = "b"`. Both ends also discarded fragments that contained an entire literal from a multipart needle. Trimming now checks for a complete occurrence and compares the suffix on one side of the boundary with the prefix on the other. The shared solver regression is `seq_contains_literal_overlap.smt2`.

@@ -1,0 +1,6 @@
+(declare-const x String)
+(assert (= x "b"))
+(assert (str.contains (str.++ "a" x) "ab"))
+(assert (str.contains "abc" (str.++ "a" x)))
+(assert (str.contains "abc" (str.++ x "c")))
+(check-sat)
