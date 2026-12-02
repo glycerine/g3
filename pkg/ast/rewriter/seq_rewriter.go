@@ -2056,7 +2056,7 @@ func (r *SequenceRewriter) RewriteReplace(a, b, replacement ast.ASTHandle, out a
 		}
 		return Rewrite1, r.manager.SetRef(out, result)
 	}
-	if baseString && base == "" {
+	if baseString && base == "" && patternString {
 		return RewriteDone, r.manager.SetRef(out, a)
 	}
 	return RewriteFailed, nil

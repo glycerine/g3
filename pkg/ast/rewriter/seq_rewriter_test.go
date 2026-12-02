@@ -442,6 +442,12 @@ func TestSequenceRewriterReplaceSourceBranches(t *testing.T) {
 	x, err := m.MkConst(astTestSymbol(t, m, "replace-x"), stringSort)
 	astTestMust(t, err)
 	astTestPin(t, m, x)
+	// x may equal the empty string, in which case the result is replacement.
+	status, err = rw.RewriteReplace(empty, x, replacement, out)
+	astTestMust(t, err)
+	if status != RewriteFailed {
+		t.Fatalf("folded empty-base replacement with symbolic pattern: %v", status)
+	}
 	status, err = rw.RewriteReplace(base, empty, x, out)
 	astTestMust(t, err)
 	result, err = m.RefGet(out)

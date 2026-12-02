@@ -343,6 +343,7 @@ int main(int argc, char ** argv) {
     TST(z3_4_7_1_interp_read_single_quantifier);
     TST(z3_4_7_1_pdr_cache_mode_out_of_range);
     TST(z3_4_7_1_datatype_failed_headers_erased);
+    TST(z3_4_7_1_replace_empty_base);
     TST(ext_numeral);
     TST(interval);
     TST(f2n);

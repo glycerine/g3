@@ -4971,3 +4971,11 @@ void tst_z3_4_7_1_datatype_failed_headers_erased() {
             "");
 #endif
 }
+
+void tst_z3_4_7_1_replace_empty_base() {
+    expect_script_output("replace_empty_base",
+        "(declare-const p String)\n"
+        "(assert (= p \"\"))\n"
+        "(assert (= (str.replace \"\" p \"x\") \"x\"))\n"
+        "(check-sat)\n", "sat\n");
+}
